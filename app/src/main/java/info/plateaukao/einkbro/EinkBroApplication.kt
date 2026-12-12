@@ -19,7 +19,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import info.plateaukao.einkbro.activity.BrowserActivity
 import info.plateaukao.einkbro.activity.SettingActivity
+import info.plateaukao.einkbro.annotation.AnnotationRepository
 import info.plateaukao.einkbro.browser.AdBlock
+import info.plateaukao.einkbro.view.annotation.BooxCompat
 import info.plateaukao.einkbro.view.compose.UiThemeState
 import info.plateaukao.einkbro.browser.Cookie
 import info.plateaukao.einkbro.browser.Javascript
@@ -76,6 +78,7 @@ class EinkBroApplication : Application() {
         single { config }
         single { sp }
         single { BookmarkManager(androidContext()) }
+        single { AnnotationRepository(get<BookmarkManager>().pageAnnotationDao) }
         single { info.plateaukao.einkbro.unit.FaviconFetcher(get()) }
         single { einkImageCache }
         single { info.plateaukao.einkbro.userscript.UserScriptManager(androidContext()) }
@@ -102,6 +105,7 @@ class EinkBroApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        BooxCompat.initHiddenApiBypass()
 
         startKoin {
             androidContext(this@EinkBroApplication)

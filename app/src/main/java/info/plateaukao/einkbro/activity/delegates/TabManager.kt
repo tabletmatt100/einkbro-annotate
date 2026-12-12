@@ -46,6 +46,7 @@ class TabManager(
     private val addHistoryAction: (String, String) -> Unit,
     private val adFilterProvider: () -> AdFilter,
     private val updateLanguageLabel: () -> Unit,
+    private val onTabSwitched: (EBWebView) -> Unit = {},
 ) {
     private var preloadedWebView: EBWebView? = null
     private val dialogManager: DialogManager by lazy { DialogManager(activity) }
@@ -281,6 +282,7 @@ class TabManager(
             syncFocusIndexToCurrentAlbum()
         }
         updateLanguageLabel()
+        onTabSwitched(newEbWebView)
     }
 
     fun removeAlbum(albumController: AlbumController, showHome: Boolean) {

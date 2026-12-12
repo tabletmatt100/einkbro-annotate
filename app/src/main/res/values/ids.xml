@@ -18,4 +18,6 @@
     <item name="layout_overview" type="id" />
     <item name="status_bar" type="id" />
     <item name="side_tab_bar" type="id" />
+    <item name="annotation_overlay_view" type="id" />
+    <item name="annotation_toolbar_view" type="id" />
 </resources>

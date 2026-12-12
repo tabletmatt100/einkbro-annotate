@@ -1,0 +1,121 @@
+package info.plateaukao.einkbro.view.annotation
+
+import info.plateaukao.einkbro.annotation.AnnotationStroke
+import info.plateaukao.einkbro.annotation.StrokePoint
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CoordinateMapperTest {
+
+    @Test
+    fun `screenToPage maps coordinates with scroll and dpr scale`() {
+        // 1080px physical view width showing 360 CSS px -> 3x DPR (cssPerPx = 1/3)
+        val metrics = ViewportMetrics(
+            scrollX = 40f,
+            scrollY = 300f,
+            viewWidthPx = 1080,
+            innerWidthCss = 360f,
+        )
+
+        val (pageX, pageY) = screenToPage(300f, 600f, metrics)
+        assertEquals(140f, pageX, 0.001f)
+        assertEquals(500f, pageY, 0.001f)
+    }
+
+    @Test
+    fun `screenToPage falls back to 1x scale when view dimensions are invalid`() {
+        val metrics = ViewportMetrics(
+            scrollX = 10f,
+            scrollY = 20f,
+            viewWidthPx = 0,
+            innerWidthCss = 360f,
+        )
+
+        val (pageX, pageY) = screenToPage(50f, 75f, metrics)
+        assertEquals(60f, pageX, 0.001f)
+        assertEquals(95f, pageY, 0.001f)
+    }
+
+    @Test
+    fun `simplifyPoints decimates dense points while keeping first and last`() {
+        val dense = listOf(
+            StrokePoint(0f, 0f),
+            StrokePoint(0.4f, 0.2f),
+            StrokePoint(0.8f, 0.3f),
+            StrokePoint(2.0f, 0f),
+            StrokePoint(2.3f, 0.1f),
+            StrokePoint(2.5f, 0.2f),
+        )
+
+        val simplified = simplifyPoints(dense, minDistanceCss = 1.2f)
+        assertEquals(
+            listOf(
+                StrokePoint(0f, 0f),
+                StrokePoint(2.0f, 0f),
+                StrokePoint(2.5f, 0.2f),
+            ),
+            simplified,
+        )
+    }
+
+    @Test
+    fun `simplifyPoints returns input unchanged when two or fewer points`() {
+        val single = listOf(StrokePoint(5f, 5f))
+        assertEquals(single, simplifyPoints(single))
+
+        val pair = listOf(StrokePoint(0f, 0f), StrokePoint(0.2f, 0.2f))
+        assertEquals(pair, simplifyPoints(pair))
+    }
+
+    @Test
+    fun `findErasedStrokeIds hits strokes within radius and ignores distant ones`() {
+        val hitSegmentStroke = AnnotationStroke(
+            id = "s1",
+            tool = "pen",
+            color = "#000000",
+            width = 2.5f,
+            points = listOf(StrokePoint(0f, 100f), StrokePoint(100f, 100f)),
+        )
+        val hitDotStroke = AnnotationStroke(
+            id = "s2",
+            tool = "pen",
+            color = "#000000",
+            width = 2.5f,
+            points = listOf(StrokePoint(55f, 108f)),
+        )
+        val distantStroke = AnnotationStroke(
+            id = "s3",
+            tool = "highlighter",
+            color = "#888888",
+            width = 16f,
+            points = listOf(StrokePoint(0f, 200f), StrokePoint(100f, 200f)),
+        )
+
+        val eraser = listOf(
+            StrokePoint(50f, 92f),
+            StrokePoint(50f, 106f),
+        )
+
+        val erased = findErasedStrokeIds(
+            strokes = listOf(hitSegmentStroke, hitDotStroke, distantStroke),
+            eraserPoints = eraser,
+            radiusCss = 14f,
+        )
+
+        assertEquals(setOf("s1", "s2"), erased)
+    }
+
+    @Test
+    fun `findErasedStrokeIds returns empty set on empty inputs`() {
+        val stroke = AnnotationStroke(
+            id = "s1",
+            tool = "pen",
+            color = "#000000",
+            width = 2f,
+            points = listOf(StrokePoint(0f, 0f), StrokePoint(10f, 10f)),
+        )
+        assertTrue(findErasedStrokeIds(emptyList(), listOf(StrokePoint(0f, 0f))).isEmpty())
+        assertTrue(findErasedStrokeIds(listOf(stroke), emptyList()).isEmpty())
+    }
+}

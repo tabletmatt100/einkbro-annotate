@@ -86,7 +86,9 @@ import info.plateaukao.einkbro.view.dialog.compose.TouchAreaDialogFragment
 import info.plateaukao.einkbro.util.Constants
 import info.plateaukao.einkbro.activity.delegates.ActionModeDelegate
 import info.plateaukao.einkbro.activity.delegates.AiChatDelegate
+import info.plateaukao.einkbro.activity.delegates.AnnotationController
 import info.plateaukao.einkbro.activity.delegates.BookmarkActionsDelegate
+import info.plateaukao.einkbro.annotation.AnnotationRepository
 import info.plateaukao.einkbro.activity.delegates.ChromeSetupDelegate
 import info.plateaukao.einkbro.activity.delegates.ExternalSearchDelegate
 import info.plateaukao.einkbro.task.TaskRunner
@@ -134,6 +136,7 @@ open class BrowserActivity : FragmentActivity(), BrowserController {
     // DI
     private val config: ConfigManager by inject()
     private val bookmarkManager: BookmarkManager by inject()
+    private val annotationRepository: AnnotationRepository by inject()
     private val recordDb: RecordRepository by inject()
     private val searchSuggestionViewModel: SearchSuggestionViewModel by inject()
 
@@ -359,6 +362,21 @@ open class BrowserActivity : FragmentActivity(), BrowserController {
             addHistoryAction = { title, url -> addHistory(title, url) },
             adFilterProvider = { adFilter },
             updateLanguageLabel = { translationDelegate.updateLanguageLabel() },
+            onTabSwitched = { webView -> annotationController.onTabSwitched(webView) },
+        )
+    }
+
+    private val annotationController: AnnotationController by lazy {
+        AnnotationController(
+            activity = this,
+            state = browserState,
+            config = config,
+            repository = annotationRepository,
+            onAnnotationModeChanged = {
+                composeToolbarViewController.updateIcons(
+                    info.plateaukao.einkbro.view.toolbaricons.ToolbarAction.Annotate
+                )
+            },
         )
     }
 
@@ -477,6 +495,7 @@ open class BrowserActivity : FragmentActivity(), BrowserController {
             onTabClick = { it.showOrJumpToTop() },
             onTabLongClick = { it.remove() },
             isAudioOnlyMode = { if (browserState.isWebViewInitialized) ebWebView.isAudioOnlyMode else false },
+            isAnnotateMode = { annotationController.isAnnotating },
         ).also { browserState.composeToolbarViewController = it }
     }
 
@@ -563,9 +582,14 @@ open class BrowserActivity : FragmentActivity(), BrowserController {
         is BrowserAction.ToggleAudioOnlyMode -> toggleAudioOnlyMode()
         is BrowserAction.ShowSiteSettingsDialog -> showSiteSettingsDialog()
         is BrowserAction.ShowUserScriptCommands -> showUserScriptCommands()
+        is BrowserAction.ToggleAnnotate -> annotationController.toggleAnnotationMode()
     }
 
     // ── BrowserController implementation ──────────────────────────────────
+
+    override fun onPageFinished(webView: EBWebView, url: String) {
+        annotationController.onPageFinished(webView, url)
+    }
 
     override fun newATab() = tabManager.newATab(searchOnSite, { hideSearchPanel() }, { focusOnInput() })
     override fun duplicateTab() = tabManager.duplicateTab()
@@ -983,6 +1007,7 @@ open class BrowserActivity : FragmentActivity(), BrowserController {
         // (e.g. continueMedia flipping on while paused) would freeze JS in every
         // WebView until the process dies. Resuming running timers is a no-op.
         if (browserState.isWebViewInitialized) ebWebView.resumeTimers()
+        annotationController.onResume()
         if (pendingSiteSettingsReload) {
             pendingSiteSettingsReload = false
             ebWebView.initPreferences()
@@ -1005,6 +1030,7 @@ open class BrowserActivity : FragmentActivity(), BrowserController {
 
     override fun onPause() {
         super.onPause()
+        annotationController.onPause()
         actionModeDelegate.onPause()
         if (!config.browser.continueMedia && !isMeetPipCriteria() && browserState.isWebViewInitialized) ebWebView.pauseTimers()
     }
@@ -1019,6 +1045,7 @@ open class BrowserActivity : FragmentActivity(), BrowserController {
     }
 
     override fun onDestroy() {
+        annotationController.onDestroy()
         ttsViewModel.reset()
         tabManager.updateSavedAlbumInfo()
         if (config.clearWhenQuit && shouldRunClearService) startService(Intent(this, ClearService::class.java))

@@ -99,5 +99,6 @@ class ToolbarActionHandler(
         ToolbarAction.PageAi -> dispatch(BrowserAction.ShowPageAiActionMenu)
         ToolbarAction.AudioOnly -> dispatch(BrowserAction.ToggleAudioOnlyMode)
         ToolbarAction.Userscript -> dispatch(BrowserAction.ShowUserScriptCommands)
+        ToolbarAction.Annotate -> dispatch(BrowserAction.ToggleAnnotate)
     }
 }

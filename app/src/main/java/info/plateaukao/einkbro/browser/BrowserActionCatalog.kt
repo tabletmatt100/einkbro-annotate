@@ -56,6 +56,7 @@ object BrowserActionCatalog {
                 BrowserActionEntry(BrowserAction.ShowFontBoldnessDialog, R.string.bold_font),
                 BrowserActionEntry(BrowserAction.ShowReaderSettingsDialog, R.string.reader_settings),
                 BrowserActionEntry(BrowserAction.InvertColors, R.string.menu_invert_color),
+                BrowserActionEntry(BrowserAction.ToggleAnnotate, R.string.toolbar_annotate),
             ),
         ),
         BrowserActionCategory(

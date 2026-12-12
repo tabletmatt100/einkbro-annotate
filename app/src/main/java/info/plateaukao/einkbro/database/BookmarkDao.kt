@@ -51,8 +51,9 @@ import java.util.concurrent.TimeUnit
         UserScriptValue::class,
         VideoTranscript::class,
         ChatSession::class,
+        PageAnnotation::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -70,6 +71,22 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun userScriptValueDao(): UserScriptValueDao
     abstract fun videoTranscriptDao(): VideoTranscriptDao
     abstract fun chatSessionDao(): ChatSessionDao
+    abstract fun pageAnnotationDao(): PageAnnotationDao
+}
+
+@Dao
+interface PageAnnotationDao {
+    @Query("SELECT * FROM page_annotations WHERE url = :url LIMIT 1")
+    suspend fun getByUrl(url: String): PageAnnotation?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(annotation: PageAnnotation)
+
+    @Query("DELETE FROM page_annotations WHERE url = :url")
+    suspend fun deleteByUrl(url: String)
+
+    @Query("SELECT COUNT(*) FROM page_annotations")
+    suspend fun count(): Int
 }
 
 @Dao
@@ -301,6 +318,12 @@ class BookmarkManager(private val context: Context) : KoinComponent {
         }
     }
 
+    private val migration14To15: Migration = object : Migration(14, 15) {
+        override fun migrate(database: SupportSQLiteDatabase) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS `page_annotations` (`url` TEXT NOT NULL, `strokesJson` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`url`))")
+        }
+    }
+
     val database = Room.databaseBuilder(context, AppDatabase::class.java, "einkbro_db")
         .addMigrations(migration1To2)
         .addMigrations(migration2To3)
@@ -315,11 +338,13 @@ class BookmarkManager(private val context: Context) : KoinComponent {
         .addMigrations(migration11To12)
         .addMigrations(migration12To13)
         .addMigrations(migration13To14)
+        .addMigrations(migration14To15)
         .build()
 
     val bookmarkDao = database.bookmarkDao()
     val userScriptDao = database.userScriptDao()
     val userScriptValueDao = database.userScriptValueDao()
+    val pageAnnotationDao: PageAnnotationDao = database.pageAnnotationDao()
 
     private val faviconDao = database.faviconDao()
     // Only the domain keys stay resident; icon blobs are read from Room one row

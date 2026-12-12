@@ -13,6 +13,7 @@ import info.plateaukao.einkbro.view.compose.ComposedSideTabBar
 import info.plateaukao.einkbro.view.compose.ComposedToolbar
 import info.plateaukao.einkbro.view.compose.MyTheme
 import info.plateaukao.einkbro.view.toolbaricons.ToolbarAction
+import info.plateaukao.einkbro.view.toolbaricons.ToolbarAction.Annotate
 import info.plateaukao.einkbro.view.toolbaricons.ToolbarAction.AudioOnly
 import info.plateaukao.einkbro.view.toolbaricons.ToolbarAction.BoldFont
 import info.plateaukao.einkbro.view.toolbaricons.ToolbarAction.Desktop
@@ -37,6 +38,7 @@ class ComposeToolbarViewController(
     onTabClick: (Album) -> Unit,
     onTabLongClick: (Album) -> Unit,
     private val isAudioOnlyMode: () -> Boolean = { false },
+    private val isAnnotateMode: () -> Boolean = { false },
 ) : KoinComponent {
     private val config: ConfigManager by inject()
 
@@ -173,6 +175,7 @@ class ComposeToolbarViewController(
 
                 Tts -> ToolbarActionInfo(toolbarAction, ttsViewModel.isReading())
                 AudioOnly -> ToolbarActionInfo(toolbarAction, isAudioOnlyMode())
+                Annotate -> ToolbarActionInfo(toolbarAction, isAnnotateMode())
                 else -> ToolbarActionInfo(toolbarAction, false)
             }
         }

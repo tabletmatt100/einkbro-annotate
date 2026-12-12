@@ -111,4 +111,5 @@ sealed class BrowserAction {
     object ToggleAudioOnlyMode : BrowserAction()
     object ShowSiteSettingsDialog : BrowserAction()
     object ShowUserScriptCommands : BrowserAction()
+    data object ToggleAnnotate : BrowserAction()
 }

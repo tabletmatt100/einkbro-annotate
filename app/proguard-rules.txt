@@ -24,3 +24,10 @@
 # that no longer matches BrowserActionCatalog ids.
 -keepnames class info.plateaukao.einkbro.browser.BrowserAction
 -keepnames class info.plateaukao.einkbro.browser.BrowserAction$* { }
+
+# Onyx Boox Pen & Device SDK
+-keep public class com.onyx.android.sdk.pen.** { public *; }
+-keep class com.onyx.android.sdk.pen.RawInputReader { public *; }
+-keep class com.onyx.android.sdk.api.device.epd.** { public *; }
+-keep class com.onyx.android.sdk.device.** { public *; }
+-dontwarn com.onyx.android.sdk.**

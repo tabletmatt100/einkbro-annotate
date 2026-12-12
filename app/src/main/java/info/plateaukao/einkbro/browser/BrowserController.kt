@@ -193,6 +193,7 @@ interface WebViewCallback {
      * EBWebViewClient.onRenderProcessGone.
      */
     fun onRenderProcessGone(webView: EBWebView)
+    fun onPageFinished(webView: EBWebView, url: String) {}
 }
 
 /** Narrow interface for Album — only the callbacks it actually uses */

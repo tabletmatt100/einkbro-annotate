@@ -7,6 +7,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.ui.platform.ComposeView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.content.ContextCompat
@@ -14,6 +15,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import info.plateaukao.einkbro.R
 import info.plateaukao.einkbro.unit.ViewUnit.dp
 import info.plateaukao.einkbro.view.ThemedBorders
+import info.plateaukao.einkbro.view.annotation.AnnotationOverlayView
 
 class MainContentLayout(
     val root: ConstraintLayout,
@@ -40,6 +42,8 @@ class MainContentLayout(
     val remoteTextSearch: ImageButton,
     val externalSearchClose: ImageButton,
     val externalSearchActionContainer: LinearLayout,
+    val annotationOverlayView: AnnotationOverlayView,
+    val annotationToolbarView: ComposeView,
 ) {
     companion object {
         private fun dpToPx(context: Context, dp: Int): Int {
@@ -350,6 +354,30 @@ class MainContentLayout(
             externalSearchActionContainer.addView(externalSearchClose)
             root.addView(externalSearchActionContainer)
 
+            // Annotation overlay view (above swipeRefreshLayout so tab bringToFront never covers it)
+            val annotationOverlayView = AnnotationOverlayView(context).apply {
+                id = R.id.annotation_overlay_view
+                layoutParams = ConstraintLayout.LayoutParams(
+                    ConstraintLayout.LayoutParams.MATCH_PARENT,
+                    ConstraintLayout.LayoutParams.MATCH_PARENT
+                )
+                visibility = View.GONE
+            }
+            root.addView(annotationOverlayView)
+
+            // Floating annotation toolbar (above annotationOverlayView)
+            val annotationToolbarView = ComposeView(context).apply {
+                id = R.id.annotation_toolbar_view
+                layoutParams = ConstraintLayout.LayoutParams(
+                    ConstraintLayout.LayoutParams.WRAP_CONTENT,
+                    ConstraintLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = dpToPx(context, 12)
+                }
+                visibility = View.GONE
+            }
+            root.addView(annotationToolbarView)
+
             // Apply all constraints
             val constraintSet = ConstraintSet()
             constraintSet.clone(root)
@@ -446,6 +474,17 @@ class MainContentLayout(
             constraintSet.connect(externalSearchActionContainer.id, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
             constraintSet.connect(externalSearchActionContainer.id, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM)
 
+            // annotation_overlay_view: all 4 edges to parent
+            constraintSet.connect(annotationOverlayView.id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
+            constraintSet.connect(annotationOverlayView.id, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM)
+            constraintSet.connect(annotationOverlayView.id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
+            constraintSet.connect(annotationOverlayView.id, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
+
+            // annotation_toolbar_view: top/start/end to parent (horizontally centered near top)
+            constraintSet.connect(annotationToolbarView.id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
+            constraintSet.connect(annotationToolbarView.id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
+            constraintSet.connect(annotationToolbarView.id, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
+
             constraintSet.applyTo(root)
 
             return MainContentLayout(
@@ -473,6 +512,8 @@ class MainContentLayout(
                 remoteTextSearch = remoteTextSearch,
                 externalSearchClose = externalSearchClose,
                 externalSearchActionContainer = externalSearchActionContainer,
+                annotationOverlayView = annotationOverlayView,
+                annotationToolbarView = annotationToolbarView,
             )
         }
     }

@@ -1,4 +1,6 @@
-# EinkBro: Android Browser for E-Ink Devices
+# EinkBro Annotate: Android Browser for E-Ink Devices
+
+> **Note (`einkbro-annotate` fork):** This fork adds zero-lag webpage stylus annotation for Onyx Boox E-Ink devices using Boox `TouchHelper` hardware ink rendering, page-anchored SVG stroke overlays that scroll and zoom with web content, and per-URL Room database persistence. Tap the **Annotate** pen icon in the toolbar to draw, highlight, erase, undo, hide/show ink, or clear a page's strokes.
 
 ## [Documentation](https://plateaukao.github.io/einkbro/) | [中文說明手冊](https://plateaukao.github.io/einkbro/zh-tw/index.html)
 

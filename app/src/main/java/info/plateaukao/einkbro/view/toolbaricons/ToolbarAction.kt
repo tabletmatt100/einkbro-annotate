@@ -190,6 +190,15 @@ enum class ToolbarAction(
     Userscript(
         imageVector = Icons.Outlined.Extension,
         titleResId = R.string.setting_title_userscripts,
+    ),
+    Annotate(
+        iconResId = R.drawable.ic_annotate,
+        titleResId = R.string.toolbar_annotate,
+        iconActiveInfo = IconActiveInfo(
+            true,
+            R.drawable.ic_annotate_active,
+            R.drawable.ic_annotate,
+        )
     );
 
 
@@ -198,6 +207,7 @@ enum class ToolbarAction(
         val defaultActionsForPhone: List<ToolbarAction> = listOf(
             NewTab,
             Touch,
+            Annotate,
             ReaderMode,
             Refresh,
             Back,
@@ -210,6 +220,7 @@ enum class ToolbarAction(
             Title,
             NewTab,
             Touch,
+            Annotate,
             ReaderMode,
             Refresh,
             Back,

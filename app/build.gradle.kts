@@ -143,6 +143,11 @@ android {
 
     packaging {
         resources.excludes.add("/META-INF/{AL2.0,LGPL2.1}")
+        resources.excludes.add("META-INF/DEPENDENCIES")
+        resources.excludes.add("META-INF/LICENSE")
+        resources.excludes.add("META-INF/LICENSE.txt")
+        resources.excludes.add("META-INF/NOTICE")
+        resources.excludes.add("META-INF/NOTICE.txt")
         // kxml2's service file uses a non-standard comma-separated entry that R8 cannot
         // parse; Android registers KXmlParser/KXmlSerializer via its platform XmlPullParserFactory.
         resources.excludes.add("META-INF/services/org.xmlpull.v1.XmlPullParserFactory")
@@ -150,6 +155,8 @@ android {
         // EntityResolver, but Android's parser never fetches external DTDs
         // unless validating — which we don't.
         resources.excludes.add("dtd/**")
+        jniLibs.pickFirsts.add("lib/*/libc++_shared.so")
+        jniLibs.excludes.add("lib/*/libc++.so")
     }
 
     androidResources {
@@ -323,4 +330,17 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
     implementation(libs.kotlinx.serialization.json)
+
+    // Onyx Boox Pen & Device SDK for low-latency stylus annotation
+    implementation(libs.onyx.sdk.pen) {
+        exclude(group = "com.android.support", module = "support-compat")
+        exclude(group = "com.android.support", module = "appcompat-v7")
+        exclude(group = "androidx.appcompat")
+    }
+    implementation(libs.onyx.sdk.device) {
+        exclude(group = "com.android.support", module = "support-compat")
+        exclude(group = "com.android.support", module = "appcompat-v7")
+        exclude(group = "androidx.appcompat")
+    }
+    implementation(libs.hiddenapibypass)
 }
