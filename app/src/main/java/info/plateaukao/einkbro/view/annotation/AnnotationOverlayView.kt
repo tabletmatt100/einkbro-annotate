@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
 import android.graphics.Rect
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -41,6 +42,8 @@ class AnnotationOverlayView @JvmOverloads constructor(
 
     var strokeColorHex: String = "#000000"
 
+    var deferBufferReset: Boolean = false
+
     var onRawStrokeFinished: ((
         rawPoints: List<StrokePoint>,
         tool: AnnotationTool,
@@ -54,6 +57,7 @@ class AnnotationOverlayView @JvmOverloads constructor(
     private var isSessionActive: Boolean = false
     private var isRawDrawingPaused: Boolean = false
     private var isSurfaceReady: Boolean = false
+    private var lastSideButtonDownTs: Long = 0L
 
     private val excludeWindowRects = mutableListOf<Rect>()
 
@@ -110,12 +114,16 @@ class AnnotationOverlayView @JvmOverloads constructor(
             post {
                 if (!isSessionActive) return@post
                 val tool = currentTool
-                if (tool == AnnotationTool.ERASER) {
+                val isSideButtonErase =
+                    (SystemClock.uptimeMillis() - lastSideButtonDownTs) < SIDE_BUTTON_ERASE_WINDOW_MS
+                if (tool == AnnotationTool.ERASER || isSideButtonErase) {
                     onRawEraseFinished?.invoke(rawPoints)
                 } else {
                     onRawStrokeFinished?.invoke(rawPoints, tool, strokeColorHex, strokeWidthPx)
                 }
-                resetBooxRenderBuffer()
+                if (!deferBufferReset) {
+                    resetBooxRenderBuffer()
+                }
             }
         }
 
@@ -134,7 +142,9 @@ class AnnotationOverlayView @JvmOverloads constructor(
             post {
                 if (!isSessionActive) return@post
                 onRawEraseFinished?.invoke(rawPoints)
-                resetBooxRenderBuffer()
+                if (!deferBufferReset) {
+                    resetBooxRenderBuffer()
+                }
             }
         }
     }
@@ -194,6 +204,10 @@ class AnnotationOverlayView @JvmOverloads constructor(
         }
     }
 
+    fun finishAndRefreshBuffer() {
+        resetBooxRenderBuffer()
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (isSessionActive && BooxCompat.isBooxDevice) {
@@ -206,9 +220,20 @@ class AnnotationOverlayView @JvmOverloads constructor(
         super.onDetachedFromWindow()
     }
 
+    override fun onHoverEvent(event: MotionEvent): Boolean {
+        if (isSessionActive && hasStylusSideButton(event)) {
+            lastSideButtonDownTs = SystemClock.uptimeMillis()
+        }
+        return super.onHoverEvent(event)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!isSessionActive) return false
+
+        if (hasStylusSideButton(event)) {
+            lastSideButtonDownTs = SystemClock.uptimeMillis()
+        }
 
         if (BooxCompat.isBooxDevice) {
             val toolType = event.getToolType(0)
@@ -245,7 +270,8 @@ class AnnotationOverlayView @JvmOverloads constructor(
                 previewPath.reset()
                 previewPoints.clear()
                 isFallbackErasing = toolType == MotionEvent.TOOL_TYPE_ERASER ||
-                    currentTool == AnnotationTool.ERASER
+                    currentTool == AnnotationTool.ERASER ||
+                    hasStylusSideButton(event)
                 previewPath.moveTo(event.x, event.y)
                 previewPoints.add(StrokePoint(event.x, event.y, event.pressure))
                 drawFallbackPreview()
@@ -253,6 +279,7 @@ class AnnotationOverlayView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_MOVE -> {
+                isFallbackErasing = isFallbackErasing || hasStylusSideButton(event)
                 for (i in 0 until event.historySize) {
                     val hx = event.getHistoricalX(i)
                     val hy = event.getHistoricalY(i)
@@ -356,6 +383,11 @@ class AnnotationOverlayView @JvmOverloads constructor(
             helper.openRawDrawing()
             updateBooxLimitRect()
             applyBooxPenStyle()
+            try {
+                helper.enableSideBtnErase(true)
+            } catch (_: Throwable) {
+                // Ignore if device SDK does not support side-button erase.
+            }
             helper.enableFingerTouch(false)
             helper.setRawDrawingEnabled(!isRawDrawingPaused)
             helper.setRawDrawingRenderEnabled(!isRawDrawingPaused)
@@ -450,7 +482,15 @@ class AnnotationOverlayView @JvmOverloads constructor(
         }
     }
 
+    private fun hasStylusSideButton(event: MotionEvent): Boolean {
+        val stylusButtons = MotionEvent.BUTTON_STYLUS_PRIMARY or MotionEvent.BUTTON_STYLUS_SECONDARY
+        return (event.buttonState and stylusButtons) != 0 ||
+            event.actionButton == MotionEvent.BUTTON_STYLUS_PRIMARY ||
+            event.actionButton == MotionEvent.BUTTON_STYLUS_SECONDARY
+    }
+
     companion object {
         private const val FINGER_SCROLL_RESUME_DELAY_MS = 300L
+        private const val SIDE_BUTTON_ERASE_WINDOW_MS = 350L
     }
 }

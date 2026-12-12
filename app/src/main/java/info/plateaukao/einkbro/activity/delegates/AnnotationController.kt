@@ -1,6 +1,15 @@
 package info.plateaukao.einkbro.activity.delegates
 
+import android.app.AlertDialog
+import android.graphics.Color
+import android.text.InputType
+import android.view.Gravity
 import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +23,8 @@ import info.plateaukao.einkbro.annotation.AnnotationRepository
 import info.plateaukao.einkbro.annotation.AnnotationStroke
 import info.plateaukao.einkbro.annotation.AnnotationTool
 import info.plateaukao.einkbro.annotation.AnnotationUrlNormalizer
+import info.plateaukao.einkbro.annotation.PassthroughSiteMatcher
+import info.plateaukao.einkbro.annotation.PassthroughSiteStore
 import info.plateaukao.einkbro.annotation.StrokePoint
 import info.plateaukao.einkbro.preference.ConfigManager
 import info.plateaukao.einkbro.view.EBWebView
@@ -22,12 +33,14 @@ import info.plateaukao.einkbro.view.annotation.AnnotationToolbar
 import info.plateaukao.einkbro.view.annotation.ViewportMetrics
 import info.plateaukao.einkbro.view.annotation.findErasedStrokeIds
 import info.plateaukao.einkbro.view.annotation.screenToPage
+import info.plateaukao.einkbro.view.annotation.screenToViewport
 import info.plateaukao.einkbro.view.annotation.simplifyPoints
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.util.Locale
 import java.util.UUID
 
 class AnnotationController(
@@ -35,6 +48,7 @@ class AnnotationController(
     private val state: BrowserState,
     private val config: ConfigManager,
     private val repository: AnnotationRepository,
+    private val passthroughSiteStore: PassthroughSiteStore,
     private val onAnnotationModeChanged: () -> Unit = {},
 ) {
     var isAnnotating: Boolean = false
@@ -44,6 +58,9 @@ class AnnotationController(
     private var penWidthIndex by mutableIntStateOf(1)
     private var isInkVisible by mutableStateOf(true)
     private var canUndo by mutableStateOf(false)
+    private var isPassthroughMode by mutableStateOf(false)
+    private var wasAutoPassthrough = false
+    private var dismissedAutoPassthroughKey: String? = null
 
     private var currentUrl: String? = null
     private val currentStrokes = mutableListOf<AnnotationStroke>()
@@ -66,14 +83,20 @@ class AnnotationController(
         }
     }
 
-    fun enterAnnotationMode() {
+    fun enterAnnotationMode(passthrough: Boolean = false, auto: Boolean = false) {
         if (isAnnotating || !state.isWebViewInitialized) return
         isAnnotating = true
+        isPassthroughMode = passthrough
+        wasAutoPassthrough = auto
+        if (passthrough && activeTool == AnnotationTool.HIGHLIGHTER) {
+            activeTool = AnnotationTool.PEN
+        }
 
         previousSwipeRefreshEnabled = state.swipeRefreshLayout.isEnabled
         state.swipeRefreshLayout.isEnabled = false
 
         val overlay = overlayView
+        overlay.deferBufferReset = passthrough
         overlay.onRawStrokeFinished = { rawPoints, tool, colorHex, widthPx ->
             handleRawStrokeFinished(rawPoints, tool, colorHex, widthPx)
         }
@@ -87,14 +110,25 @@ class AnnotationController(
         toolbarView.visibility = View.VISIBLE
         overlay.startAnnotationSession()
 
-        loadAnnotationsForWebView(state.ebWebView, state.ebWebView.url, forceInject = true)
+        if (passthrough) {
+            state.ebWebView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false)
+        } else {
+            loadAnnotationsForWebView(state.ebWebView, state.ebWebView.url, forceInject = true)
+        }
         onAnnotationModeChanged()
     }
 
-    fun exitAnnotationMode() {
+    fun exitAnnotationMode(userDismissed: Boolean = true) {
         if (!isAnnotating) return
+        if (userDismissed && isPassthroughMode) {
+            dismissedAutoPassthroughKey =
+                PassthroughSiteMatcher.normalizeSiteKey(currentWebViewOrNull()?.url.orEmpty())
+        }
         isAnnotating = false
+        isPassthroughMode = false
+        wasAutoPassthrough = false
 
+        overlayView.deferBufferReset = false
         overlayView.stopAnnotationSession()
         overlayView.visibility = View.GONE
         toolbarView.visibility = View.GONE
@@ -107,11 +141,17 @@ class AnnotationController(
     }
 
     fun onPageFinished(webView: EBWebView, url: String?) {
-        loadAnnotationsForWebView(webView, url, forceInject = isAnnotating)
+        loadAnnotationsForWebView(webView, url, forceInject = isAnnotating && !isPassthroughMode)
+        syncPassthroughForWebView(webView, url)
     }
 
     fun onTabSwitched(webView: EBWebView) {
-        loadAnnotationsForWebView(webView, webView.url, forceInject = isAnnotating)
+        loadAnnotationsForWebView(
+            webView,
+            webView.url,
+            forceInject = isAnnotating && !isPassthroughMode,
+        )
+        syncPassthroughForWebView(webView, webView.url)
     }
 
     fun onPause() {
@@ -128,8 +168,200 @@ class AnnotationController(
 
     fun onDestroy() {
         if (isAnnotating) {
-            exitAnnotationMode()
+            exitAnnotationMode(userDismissed = false)
         }
+    }
+
+    private fun syncPassthroughForWebView(webView: EBWebView, url: String?) {
+        if (webView !== currentWebViewOrNull()) return
+        val isConfigured = passthroughSiteStore.isPassthroughSite(url)
+        val siteKey = url?.let { PassthroughSiteMatcher.normalizeSiteKey(it) }
+        if (siteKey != dismissedAutoPassthroughKey) {
+            dismissedAutoPassthroughKey = null
+        }
+
+        if (isConfigured) {
+            if (!isAnnotating && dismissedAutoPassthroughKey != siteKey) {
+                enterAnnotationMode(passthrough = true, auto = true)
+            } else if (isAnnotating && isPassthroughMode) {
+                webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false)
+            }
+        } else {
+            if (isAnnotating && wasAutoPassthrough) {
+                exitAnnotationMode(userDismissed = false)
+            }
+        }
+    }
+
+    private fun togglePassthroughForCurrentSite() {
+        val webView = currentWebViewOrNull()
+        val url = webView?.url
+        if (url.isNullOrBlank() || isSkippableUrl(url)) {
+            showPassthroughSitesDialog()
+            return
+        }
+
+        val enabled = passthroughSiteStore.toggleSite(url)
+        dismissedAutoPassthroughKey = null
+        applyPassthroughModeState(webView, url, enabled)
+    }
+
+    private fun applyPassthroughModeState(
+        webView: EBWebView,
+        url: String?,
+        enabled: Boolean,
+    ) {
+        isPassthroughMode = enabled
+        wasAutoPassthrough = enabled
+        overlayView.deferBufferReset = enabled
+        if (enabled) {
+            if (activeTool == AnnotationTool.HIGHLIGHTER) {
+                activeTool = AnnotationTool.PEN
+                syncOverlayStyle()
+            }
+            webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false)
+        } else {
+            loadAnnotationsForWebView(webView, url, forceInject = true)
+        }
+    }
+
+    private fun syncCurrentTabPassthroughState() {
+        val webView = currentWebViewOrNull() ?: return
+        val url = webView.url
+        val shouldPassthrough = passthroughSiteStore.isPassthroughSite(url)
+        if (isAnnotating && shouldPassthrough != isPassthroughMode) {
+            dismissedAutoPassthroughKey = null
+            applyPassthroughModeState(webView, url, shouldPassthrough)
+        }
+    }
+
+    private fun showPassthroughSitesDialog() {
+        if (isAnnotating) {
+            overlayView.pauseRawDrawing()
+        }
+
+        val density = activity.resources.displayMetrics.density.coerceAtLeast(1f)
+        fun dp(value: Int): Int = (value * density).toInt()
+
+        val root = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(8))
+        }
+
+        val inputRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val currentUrl = currentWebViewOrNull()?.url
+        val prefillHost = currentUrl
+            ?.takeUnless { isSkippableUrl(it) || passthroughSiteStore.isPassthroughSite(it) }
+            ?.let { PassthroughSiteMatcher.normalizeSiteKey(it) }
+            .orEmpty()
+
+        val input = EditText(activity).apply {
+            hint = "e.g. 127.0.0.1:8080 or excalidraw.com"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            isSingleLine = true
+            if (prefillHost.isNotEmpty()) {
+                setText(prefillHost)
+                setSelection(prefillHost.length)
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f,
+            )
+        }
+
+        val sitesContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+
+        fun rebuildSiteList() {
+            sitesContainer.removeAllViews()
+            val sites = passthroughSiteStore.getSites()
+            if (sites.isEmpty()) {
+                val emptyView = TextView(activity).apply {
+                    text = "No passthrough sites configured."
+                    setTextColor(Color.parseColor("#666666"))
+                    setPadding(dp(4), dp(8), dp(4), dp(8))
+                }
+                sitesContainer.addView(emptyView)
+                return
+            }
+
+            for (site in sites) {
+                val row = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(4), dp(4), dp(4), dp(4))
+                }
+                val label = TextView(activity).apply {
+                    text = site
+                    textSize = 15f
+                    setTextColor(Color.parseColor("#111111"))
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f,
+                    )
+                }
+                val removeButton = TextView(activity).apply {
+                    text = "×"
+                    textSize = 20f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.parseColor("#333333"))
+                    minWidth = dp(40)
+                    minHeight = dp(40)
+                    contentDescription = "Remove $site"
+                    setOnClickListener {
+                        if (passthroughSiteStore.removeSite(site)) {
+                            rebuildSiteList()
+                            syncCurrentTabPassthroughState()
+                        }
+                    }
+                }
+                row.addView(label)
+                row.addView(removeButton)
+                sitesContainer.addView(row)
+            }
+        }
+
+        val addButton = Button(activity).apply {
+            text = "Add"
+            setOnClickListener {
+                val raw = input.text?.toString().orEmpty()
+                if (passthroughSiteStore.addSite(raw)) {
+                    input.text?.clear()
+                    rebuildSiteList()
+                    syncCurrentTabPassthroughState()
+                }
+            }
+        }
+
+        inputRow.addView(input)
+        inputRow.addView(addButton)
+        root.addView(inputRow)
+
+        val scrollView = ScrollView(activity).apply {
+            addView(sitesContainer)
+        }
+        root.addView(scrollView)
+
+        rebuildSiteList()
+
+        AlertDialog.Builder(activity)
+            .setTitle("Passthrough sites")
+            .setView(root)
+            .setPositiveButton("Done", null)
+            .setOnDismissListener {
+                if (isAnnotating) {
+                    overlayView.resumeRawDrawing()
+                }
+            }
+            .show()
     }
 
     private fun ensureToolbarContent() {
@@ -156,6 +388,9 @@ class AnnotationController(
                 onBoundsChanged = { rect ->
                     overlayView.setExcludeRects(listOf(rect))
                 },
+                isPassthroughMode = isPassthroughMode,
+                onTogglePassthrough = { togglePassthroughForCurrentSite() },
+                onManagePassthroughSites = { showPassthroughSitesDialog() },
             )
         }
     }
@@ -246,8 +481,17 @@ class AnnotationController(
         @Suppress("UNUSED_PARAMETER") widthPx: Float,
     ) {
         val webView = currentWebViewOrNull() ?: return
+        if (rawPoints.isEmpty()) return
+        if (isPassthroughMode) {
+            replayPassthroughStroke(
+                webView = webView,
+                rawPoints = rawPoints,
+                isEraser = (tool == AnnotationTool.ERASER),
+            )
+            return
+        }
         val url = webView.url
-        if (isSkippableUrl(url) || rawPoints.isEmpty()) return
+        if (isSkippableUrl(url)) return
         val targetUrl = url ?: return
         val cssWidth = currentCssWidth(tool)
 
@@ -293,8 +537,17 @@ class AnnotationController(
 
     private fun handleRawEraseFinished(rawPoints: List<StrokePoint>) {
         val webView = currentWebViewOrNull() ?: return
+        if (rawPoints.isEmpty()) return
+        if (isPassthroughMode) {
+            replayPassthroughStroke(
+                webView = webView,
+                rawPoints = rawPoints,
+                isEraser = true,
+            )
+            return
+        }
         val url = webView.url
-        if (isSkippableUrl(url) || rawPoints.isEmpty() || currentStrokes.isEmpty()) return
+        if (isSkippableUrl(url) || currentStrokes.isEmpty()) return
         val targetUrl = url ?: return
 
         queryViewportMetrics(webView) { metrics, _ ->
@@ -373,23 +626,90 @@ class AnnotationController(
         }
     }
 
+    private fun replayPassthroughStroke(
+        webView: EBWebView,
+        rawPoints: List<StrokePoint>,
+        isEraser: Boolean,
+    ) {
+        queryViewportMetrics(webView) { metrics, _ ->
+            val mapped = rawPoints.map { pt ->
+                val (vx, vy) = screenToViewport(pt.x, pt.y, metrics)
+                StrokePoint(vx, vy, pt.p)
+            }
+            val simplified = simplifyPoints(mapped, minDistanceCss = 1.0f)
+            if (simplified.isEmpty()) {
+                overlayView.finishAndRefreshBuffer()
+                return@queryViewportMetrics
+            }
+
+            val pointsJson = encodePassthroughPoints(simplified)
+            val replayCall = "if(window.__einkbroPassthrough){" +
+                "window.__einkbroPassthrough.replayStroke($pointsJson,$isEraser);" +
+                "true}else{false}"
+
+            webView.evaluateJavascript(replayCall) { result ->
+                if (result == "true") {
+                    schedulePassthroughBufferReset()
+                } else {
+                    webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false) {
+                        webView.evaluateJavascript(
+                            "if(window.__einkbroPassthrough){" +
+                                "window.__einkbroPassthrough.replayStroke($pointsJson,$isEraser);" +
+                                "}",
+                        ) {
+                            schedulePassthroughBufferReset()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun schedulePassthroughBufferReset() {
+        overlayView.postDelayed(
+            { overlayView.finishAndRefreshBuffer() },
+            PASSTHROUGH_BUFFER_RESET_DELAY_MS,
+        )
+    }
+
+    private fun encodePassthroughPoints(points: List<StrokePoint>): String = buildString {
+        append('[')
+        points.forEachIndexed { index, pt ->
+            if (index > 0) append(',')
+            val x = if (pt.x.isFinite()) pt.x else 0f
+            val y = if (pt.y.isFinite()) pt.y else 0f
+            val p = if (pt.p.isFinite()) pt.p else 0.5f
+            append('[')
+            append(String.format(Locale.US, "%.2f", x))
+            append(',')
+            append(String.format(Locale.US, "%.2f", y))
+            append(',')
+            append(String.format(Locale.US, "%.3f", p))
+            append(']')
+        }
+        append(']')
+    }
+
     private fun queryViewportMetrics(
         webView: EBWebView,
         onResult: (metrics: ViewportMetrics, hasOverlay: Boolean) -> Unit,
     ) {
         webView.evaluateJavascript(
-            "window.__einkbroAnnotate ? window.__einkbroAnnotate.getViewportMetrics() : ''"
+            "JSON.stringify({scrollX:window.scrollX||0,scrollY:window.scrollY||0,innerWidth:window.innerWidth||0,hasOverlay:!!window.__einkbroAnnotate})"
         ) { raw ->
             val parsed = parseViewportMetrics(raw, webView.width)
             if (parsed != null) {
-                onResult(parsed, true)
+                onResult(parsed.first, parsed.second)
             } else {
                 onResult(fallbackViewportMetrics(webView), false)
             }
         }
     }
 
-    private fun parseViewportMetrics(raw: String?, viewWidthPx: Int): ViewportMetrics? {
+    private fun parseViewportMetrics(
+        raw: String?,
+        viewWidthPx: Int,
+    ): Pair<ViewportMetrics, Boolean>? {
         if (raw.isNullOrBlank() || raw == "null" || raw == "\"\"") return null
         return try {
             val token = JSONTokener(raw).nextValue()
@@ -403,12 +723,13 @@ class AnnotationController(
             if (innerWidth <= 0f) return null
             val scrollX = obj.optDouble("scrollX", 0.0).toFloat()
             val scrollY = obj.optDouble("scrollY", 0.0).toFloat()
+            val hasOverlay = obj.optBoolean("hasOverlay", false)
             ViewportMetrics(
                 scrollX = scrollX,
                 scrollY = scrollY,
                 viewWidthPx = viewWidthPx,
                 innerWidthCss = innerWidth,
-            )
+            ) to hasOverlay
         } catch (_: Throwable) {
             null
         }
@@ -431,6 +752,8 @@ class AnnotationController(
 
     companion object {
         private const val OVERLAY_ASSET_FILE = "annotation_overlay.js"
+        private const val PASSTHROUGH_ASSET_FILE = "annotation_passthrough.js"
+        private const val PASSTHROUGH_BUFFER_RESET_DELAY_MS = 60L
         private val PEN_WIDTHS_CSS = floatArrayOf(2.5f, 4.5f, 8f)
         private const val HIGHLIGHTER_WIDTH_CSS = 16f
         private const val PEN_COLOR_HEX = "#000000"

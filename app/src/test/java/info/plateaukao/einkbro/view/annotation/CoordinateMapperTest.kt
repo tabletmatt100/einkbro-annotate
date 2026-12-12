@@ -9,6 +9,34 @@ import org.junit.Test
 class CoordinateMapperTest {
 
     @Test
+    fun `screenToViewport maps coordinates with dpr scale without scroll offset`() {
+        val metrics = ViewportMetrics(
+            scrollX = 40f,
+            scrollY = 300f,
+            viewWidthPx = 1080,
+            innerWidthCss = 360f,
+        )
+
+        val (viewportX, viewportY) = screenToViewport(300f, 600f, metrics)
+        assertEquals(100f, viewportX, 0.001f)
+        assertEquals(200f, viewportY, 0.001f)
+    }
+
+    @Test
+    fun `screenToViewport falls back to 1x scale when view dimensions are invalid`() {
+        val metrics = ViewportMetrics(
+            scrollX = 10f,
+            scrollY = 20f,
+            viewWidthPx = 0,
+            innerWidthCss = 360f,
+        )
+
+        val (viewportX, viewportY) = screenToViewport(50f, 75f, metrics)
+        assertEquals(50f, viewportX, 0.001f)
+        assertEquals(75f, viewportY, 0.001f)
+    }
+
+    @Test
     fun `screenToPage maps coordinates with scroll and dpr scale`() {
         // 1080px physical view width showing 360 CSS px -> 3x DPR (cssPerPx = 1/3)
         val metrics = ViewportMetrics(

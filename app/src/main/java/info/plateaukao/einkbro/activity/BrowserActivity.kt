@@ -89,6 +89,7 @@ import info.plateaukao.einkbro.activity.delegates.AiChatDelegate
 import info.plateaukao.einkbro.activity.delegates.AnnotationController
 import info.plateaukao.einkbro.activity.delegates.BookmarkActionsDelegate
 import info.plateaukao.einkbro.annotation.AnnotationRepository
+import info.plateaukao.einkbro.annotation.PassthroughSiteStore
 import info.plateaukao.einkbro.activity.delegates.ChromeSetupDelegate
 import info.plateaukao.einkbro.activity.delegates.ExternalSearchDelegate
 import info.plateaukao.einkbro.task.TaskRunner
@@ -137,6 +138,7 @@ open class BrowserActivity : FragmentActivity(), BrowserController {
     private val config: ConfigManager by inject()
     private val bookmarkManager: BookmarkManager by inject()
     private val annotationRepository: AnnotationRepository by inject()
+    private val passthroughSiteStore: PassthroughSiteStore by inject()
     private val recordDb: RecordRepository by inject()
     private val searchSuggestionViewModel: SearchSuggestionViewModel by inject()
 
@@ -372,6 +374,7 @@ open class BrowserActivity : FragmentActivity(), BrowserController {
             state = browserState,
             config = config,
             repository = annotationRepository,
+            passthroughSiteStore = passthroughSiteStore,
             onAnnotationModeChanged = {
                 composeToolbarViewController.updateIcons(
                     info.plateaukao.einkbro.view.toolbaricons.ToolbarAction.Annotate

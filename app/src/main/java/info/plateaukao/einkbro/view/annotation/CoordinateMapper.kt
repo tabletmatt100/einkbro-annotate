@@ -10,7 +10,7 @@ data class ViewportMetrics(
     val innerWidthCss: Float,
 )
 
-fun screenToPage(
+fun screenToViewport(
     screenX: Float,
     screenY: Float,
     metrics: ViewportMetrics,
@@ -20,7 +20,16 @@ fun screenToPage(
     } else {
         1f
     }
-    return (metrics.scrollX + screenX * cssPerPx) to (metrics.scrollY + screenY * cssPerPx)
+    return (screenX * cssPerPx) to (screenY * cssPerPx)
+}
+
+fun screenToPage(
+    screenX: Float,
+    screenY: Float,
+    metrics: ViewportMetrics,
+): Pair<Float, Float> {
+    val (viewportX, viewportY) = screenToViewport(screenX, screenY, metrics)
+    return (metrics.scrollX + viewportX) to (metrics.scrollY + viewportY)
 }
 
 fun simplifyPoints(

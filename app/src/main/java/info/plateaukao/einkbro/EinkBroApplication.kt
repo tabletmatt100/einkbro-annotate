@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 import info.plateaukao.einkbro.activity.BrowserActivity
 import info.plateaukao.einkbro.activity.SettingActivity
 import info.plateaukao.einkbro.annotation.AnnotationRepository
+import info.plateaukao.einkbro.annotation.PassthroughSiteStore
 import info.plateaukao.einkbro.browser.AdBlock
 import info.plateaukao.einkbro.view.annotation.BooxCompat
 import info.plateaukao.einkbro.view.compose.UiThemeState
@@ -79,6 +80,7 @@ class EinkBroApplication : Application() {
         single { sp }
         single { BookmarkManager(androidContext()) }
         single { AnnotationRepository(get<BookmarkManager>().pageAnnotationDao) }
+        single { PassthroughSiteStore(androidContext()) }
         single { info.plateaukao.einkbro.unit.FaviconFetcher(get()) }
         single { einkImageCache }
         single { info.plateaukao.einkbro.userscript.UserScriptManager(androidContext()) }

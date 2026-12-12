@@ -21,6 +21,8 @@ import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Close
@@ -53,6 +55,9 @@ fun AnnotationToolbar(
     onClearPage: () -> Unit,
     onClose: () -> Unit,
     onBoundsChanged: (Rect) -> Unit = {},
+    isPassthroughMode: Boolean = false,
+    onTogglePassthrough: () -> Unit = {},
+    onManagePassthroughSites: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val pillShape = RoundedCornerShape(24.dp)
@@ -77,64 +82,119 @@ fun AnnotationToolbar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        PenToolButton(
-            selected = activeTool == AnnotationTool.PEN,
-            widthIndex = penWidthIndex,
-            onClick = {
-                if (activeTool == AnnotationTool.PEN) {
-                    onCyclePenWidth()
-                } else {
-                    onSelectTool(AnnotationTool.PEN)
-                }
-            },
-        )
+        if (isPassthroughMode) {
+            PenToolButton(
+                selected = activeTool == AnnotationTool.PEN,
+                widthIndex = penWidthIndex,
+                onClick = {
+                    if (activeTool == AnnotationTool.PEN) {
+                        onCyclePenWidth()
+                    } else {
+                        onSelectTool(AnnotationTool.PEN)
+                    }
+                },
+            )
 
-        ToolbarIconButton(
-            icon = Icons.Outlined.BorderColor,
-            contentDescription = "Highlighter",
-            selected = activeTool == AnnotationTool.HIGHLIGHTER,
-            onClick = { onSelectTool(AnnotationTool.HIGHLIGHTER) },
-        )
+            ToolbarIconButton(
+                icon = Icons.Outlined.AutoFixHigh,
+                contentDescription = "Eraser",
+                selected = activeTool == AnnotationTool.ERASER,
+                onClick = { onSelectTool(AnnotationTool.ERASER) },
+            )
 
-        ToolbarIconButton(
-            icon = Icons.Outlined.AutoFixHigh,
-            contentDescription = "Eraser",
-            selected = activeTool == AnnotationTool.ERASER,
-            onClick = { onSelectTool(AnnotationTool.ERASER) },
-        )
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .width(1.dp)
+                    .height(22.dp)
+                    .background(ToolbarBorder)
+            )
 
-        Box(
-            modifier = Modifier
-                .padding(horizontal = 4.dp)
-                .width(1.dp)
-                .height(22.dp)
-                .background(ToolbarBorder)
-        )
+            ToolbarIconButton(
+                icon = Icons.Outlined.TouchApp,
+                contentDescription = "Site passthrough on",
+                selected = true,
+                onClick = onTogglePassthrough,
+            )
 
-        ToolbarIconButton(
-            icon = Icons.AutoMirrored.Outlined.Undo,
-            contentDescription = "Undo",
-            enabled = canUndo,
-            onClick = onUndo,
-        )
+            ToolbarIconButton(
+                icon = Icons.Outlined.Tune,
+                contentDescription = "Configure passthrough sites",
+                onClick = onManagePassthroughSites,
+            )
 
-        ToolbarIconButton(
-            icon = if (isInkVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-            contentDescription = if (isInkVisible) "Hide ink" else "Show ink",
-            onClick = onToggleInkVisibility,
-        )
+            ToolbarIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = "Done",
+                onClick = onClose,
+            )
+        } else {
+            PenToolButton(
+                selected = activeTool == AnnotationTool.PEN,
+                widthIndex = penWidthIndex,
+                onClick = {
+                    if (activeTool == AnnotationTool.PEN) {
+                        onCyclePenWidth()
+                    } else {
+                        onSelectTool(AnnotationTool.PEN)
+                    }
+                },
+            )
 
-        ToolbarIconButton(
-            icon = Icons.Outlined.DeleteOutline,
-            contentDescription = "Clear page",
-            onClick = onClearPage,
-        )
+            ToolbarIconButton(
+                icon = Icons.Outlined.BorderColor,
+                contentDescription = "Highlighter",
+                selected = activeTool == AnnotationTool.HIGHLIGHTER,
+                onClick = { onSelectTool(AnnotationTool.HIGHLIGHTER) },
+            )
 
-        ToolbarIconButton(
-            icon = Icons.Rounded.Close,
-            contentDescription = "Done",
-            onClick = onClose,
-        )
+            ToolbarIconButton(
+                icon = Icons.Outlined.AutoFixHigh,
+                contentDescription = "Eraser",
+                selected = activeTool == AnnotationTool.ERASER,
+                onClick = { onSelectTool(AnnotationTool.ERASER) },
+            )
+
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .width(1.dp)
+                    .height(22.dp)
+                    .background(ToolbarBorder)
+            )
+
+            ToolbarIconButton(
+                icon = Icons.AutoMirrored.Outlined.Undo,
+                contentDescription = "Undo",
+                enabled = canUndo,
+                onClick = onUndo,
+            )
+
+            ToolbarIconButton(
+                icon = if (isInkVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                contentDescription = if (isInkVisible) "Hide ink" else "Show ink",
+                onClick = onToggleInkVisibility,
+            )
+
+            ToolbarIconButton(
+                icon = Icons.Outlined.DeleteOutline,
+                contentDescription = "Clear page",
+                onClick = onClearPage,
+            )
+
+            ToolbarIconButton(
+                icon = Icons.Outlined.TouchApp,
+                contentDescription = "Enable site passthrough",
+                selected = false,
+                onClick = onTogglePassthrough,
+            )
+
+            ToolbarIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = "Done",
+                onClick = onClose,
+            )
+        }
     }
 }
 
