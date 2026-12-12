@@ -31,3 +31,7 @@
 -keep class com.onyx.android.sdk.api.device.epd.** { public *; }
 -keep class com.onyx.android.sdk.device.** { public *; }
 -dontwarn com.onyx.android.sdk.**
+-dontwarn javax.xml.stream.**
+-dontwarn org.joda.convert.**
+-dontwarn org.slf4j.impl.**
+-dontwarn org.nustaq.**

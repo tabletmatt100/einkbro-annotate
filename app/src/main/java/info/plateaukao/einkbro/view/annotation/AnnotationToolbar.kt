@@ -20,7 +20,7 @@ import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Close
@@ -112,7 +112,7 @@ fun AnnotationToolbar(
         )
 
         ToolbarIconButton(
-            icon = Icons.Outlined.Undo,
+            icon = Icons.AutoMirrored.Outlined.Undo,
             contentDescription = "Undo",
             enabled = canUndo,
             onClick = onUndo,
