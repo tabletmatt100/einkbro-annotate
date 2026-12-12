@@ -51,11 +51,16 @@ class AnnotationOverlayView @JvmOverloads constructor(
 
     var onRawEraseFinished: ((rawPoints: List<StrokePoint>) -> Unit)? = null
 
+    var onStylusHoverClick: ((rawX: Float, rawY: Float) -> Unit)? = null
+
     private var touchHelper: TouchHelper? = null
     private var isSessionActive: Boolean = false
     private var isRawDrawingPaused: Boolean = false
     private var isSurfaceReady: Boolean = false
     private var lastSideButtonDownTs: Long = 0L
+    private var wasHoverSideBtnDown: Boolean = false
+    private var hoverSideBtnDownTs: Long = 0L
+    private var hoverSideBtnTouchedScreen: Boolean = false
 
     private val excludeWindowRects = mutableListOf<Rect>()
 
@@ -188,6 +193,8 @@ class AnnotationOverlayView @JvmOverloads constructor(
         removeCallbacks(idleBufferFlushRunnable)
         isSessionActive = false
         isRawDrawingPaused = false
+        wasHoverSideBtnDown = false
+        hoverSideBtnTouchedScreen = false
         previewPath.reset()
         previewPoints.clear()
         closeBooxRawDrawing()
@@ -254,8 +261,41 @@ class AnnotationOverlayView @JvmOverloads constructor(
             if (hasStylusSideButton(event)) {
                 lastSideButtonDownTs = SystemClock.uptimeMillis()
             }
+            if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) {
+                wasHoverSideBtnDown = false
+                hoverSideBtnTouchedScreen = false
+            } else if (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER) {
+                val sideDown = hasStylusSideButton(event)
+                if (sideDown && !wasHoverSideBtnDown) {
+                    wasHoverSideBtnDown = true
+                    hoverSideBtnDownTs = SystemClock.uptimeMillis()
+                    hoverSideBtnTouchedScreen = false
+                } else if (!sideDown && wasHoverSideBtnDown) {
+                    wasHoverSideBtnDown = false
+                    val elapsed = SystemClock.uptimeMillis() - hoverSideBtnDownTs
+                    if (!hoverSideBtnTouchedScreen && elapsed in 10L..650L) {
+                        onStylusHoverClick?.invoke(event.x, event.y)
+                    }
+                }
+            }
         }
         return super.onHoverEvent(event)
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (isSessionActive &&
+            event.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE &&
+            (event.actionButton == MotionEvent.BUTTON_STYLUS_PRIMARY ||
+                event.actionButton == MotionEvent.BUTTON_STYLUS_SECONDARY) &&
+            wasHoverSideBtnDown
+        ) {
+            wasHoverSideBtnDown = false
+            val elapsed = SystemClock.uptimeMillis() - hoverSideBtnDownTs
+            if (!hoverSideBtnTouchedScreen && elapsed in 10L..650L) {
+                onStylusHoverClick?.invoke(event.x, event.y)
+            }
+        }
+        return super.onGenericMotionEvent(event)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -264,6 +304,15 @@ class AnnotationOverlayView @JvmOverloads constructor(
 
         if (hasStylusSideButton(event)) {
             lastSideButtonDownTs = SystemClock.uptimeMillis()
+        }
+
+        val touchToolType = event.getToolType(0)
+        if ((touchToolType == MotionEvent.TOOL_TYPE_STYLUS ||
+                touchToolType == MotionEvent.TOOL_TYPE_ERASER) &&
+            event.actionMasked == MotionEvent.ACTION_DOWN
+        ) {
+            hoverSideBtnTouchedScreen = true
+            wasHoverSideBtnDown = false
         }
 
         if (BooxCompat.isBooxDevice) {

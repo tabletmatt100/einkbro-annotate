@@ -103,6 +103,9 @@ class AnnotationController(
         overlay.onRawEraseFinished = { rawPoints ->
             handleRawEraseFinished(rawPoints)
         }
+        overlay.onStylusHoverClick = { rawX, rawY ->
+            handleStylusHoverClick(rawX, rawY)
+        }
         syncOverlayStyle()
 
         ensureToolbarContent()
@@ -637,6 +640,33 @@ class AnnotationController(
             val url = targetUrl ?: return
             activity.lifecycleScope.launch(Dispatchers.IO) {
                 repository.clearPage(url)
+            }
+        }
+    }
+
+    private fun handleStylusHoverClick(rawX: Float, rawY: Float) {
+        if (!isPassthroughMode) return
+        val webView = currentWebViewOrNull() ?: return
+
+        queryViewportMetrics(webView) { metrics, _ ->
+            val (vx, vy) = screenToViewport(rawX, rawY, metrics)
+            val xStr = String.format(Locale.US, "%.2f", if (vx.isFinite()) vx else 0f)
+            val yStr = String.format(Locale.US, "%.2f", if (vy.isFinite()) vy else 0f)
+            val call = "if(window.__einkbroPassthrough&&window.__einkbroPassthrough.dispatchHoverClick){" +
+                "window.__einkbroPassthrough.dispatchHoverClick($xStr,$yStr);" +
+                "true}else{false}"
+
+            webView.evaluateJavascript(call) { result ->
+                if (result != "true") {
+                    webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false) {
+                        webView.evaluateJavascript(
+                            "if(window.__einkbroPassthrough&&window.__einkbroPassthrough.dispatchHoverClick){" +
+                                "window.__einkbroPassthrough.dispatchHoverClick($xStr,$yStr);" +
+                                "}",
+                            null,
+                        )
+                    }
+                }
             }
         }
     }

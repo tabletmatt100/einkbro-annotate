@@ -139,7 +139,27 @@
     );
   }
 
+  function dispatchHoverClick(clientX, clientY) {
+    const x = Number(clientX);
+    const y = Number(clientY);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+
+    const target =
+      document.elementFromPoint(x, y) ||
+      document.body ||
+      document.documentElement;
+
+    window.dispatchEvent(
+      new CustomEvent('einkbro-stylus-hover-click', {
+        detail: { clientX: x, clientY: y, target: target },
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+  }
+
   window.__einkbroPassthrough = {
     replayStroke: replayStroke,
+    dispatchHoverClick: dispatchHoverClick,
   };
 })();
