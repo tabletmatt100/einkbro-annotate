@@ -517,20 +517,35 @@ class AnnotationController(
             canUndo = true
 
             val strokeJson = JSONObject.quote(AnnotationJson.encodeStroke(stroke))
-            val pushJs = "if(window.__einkbroAnnotate){" +
-                "window.__einkbroAnnotate.addStroke($strokeJson);" +
+            val pushJs = "(function(){" +
+                "if(!window.__einkbroAnnotate) return null;" +
+                "var a=window.__einkbroAnnotate.addStroke($strokeJson);" +
                 "window.__einkbroAnnotate.setVisible($isInkVisible);" +
-                "}"
-            if (hasOverlay) {
-                webView.evaluateJavascript(pushJs, null)
-            } else {
-                webView.evaluateJsFile(OVERLAY_ASSET_FILE, withPrefix = false) {
-                    webView.evaluateJavascript(pushJs, null)
+                "return a;" +
+                "})()"
+            val onPushComplete: (String?) -> Unit = { rawAnchor ->
+                val anchor = parseReturnedAnchor(rawAnchor)
+                val persistedStroke = if (anchor != null) stroke.copy(anchor = anchor) else stroke
+                if (anchor != null) {
+                    val idx = currentStrokes.indexOfFirst { it.id == stroke.id }
+                    if (idx >= 0) {
+                        currentStrokes[idx] = persistedStroke
+                    }
+                    val undoIdx = undoStack.indexOfFirst { it.id == stroke.id }
+                    if (undoIdx >= 0) {
+                        undoStack[undoIdx] = persistedStroke
+                    }
+                }
+                activity.lifecycleScope.launch(Dispatchers.IO) {
+                    repository.addStroke(targetUrl, persistedStroke)
                 }
             }
-
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                repository.addStroke(targetUrl, stroke)
+            if (hasOverlay) {
+                webView.evaluateJavascript(pushJs, onPushComplete)
+            } else {
+                webView.evaluateJsFile(OVERLAY_ASSET_FILE, withPrefix = false) {
+                    webView.evaluateJavascript(pushJs, onPushComplete)
+                }
             }
         }
     }
@@ -703,6 +718,21 @@ class AnnotationController(
             } else {
                 onResult(fallbackViewportMetrics(webView), false)
             }
+        }
+    }
+
+    private fun parseReturnedAnchor(raw: String?): info.plateaukao.einkbro.annotation.StrokeAnchor? {
+        if (raw.isNullOrBlank() || raw == "null" || raw == "\"\"") return null
+        return try {
+            val token = JSONTokener(raw).nextValue()
+            val jsonText = when (token) {
+                is String -> token
+                is JSONObject -> token.toString()
+                else -> return null
+            }
+            AnnotationJson.decodeAnchor(jsonText)
+        } catch (_: Throwable) {
+            null
         }
     }
 

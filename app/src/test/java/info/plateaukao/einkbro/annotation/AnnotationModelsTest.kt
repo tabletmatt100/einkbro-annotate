@@ -78,6 +78,28 @@ class AnnotationModelsTest {
         assertEquals(1, decoded.size)
         assertEquals("x", decoded.first().id)
         assertEquals(0.5f, decoded.first().points.first().p)
+        assertEquals(null, decoded.first().anchor)
+    }
+
+    @Test
+    fun jsonRoundTripPreservesStrokeAnchor() {
+        val anchor = StrokeAnchor(
+            selector = "#rso > div:nth-of-type(2)",
+            textSnippet = "Example search result",
+            originX = 16.5f,
+            originY = 240.0f,
+            width = 360.0f,
+            height = 120.0f,
+        )
+        val stroke = sampleStroke("anchored").copy(anchor = anchor)
+        val encoded = AnnotationJson.encodeStrokes(listOf(stroke))
+        val decoded = AnnotationJson.decodeStrokes(encoded)
+        assertEquals(listOf(stroke), decoded)
+        assertEquals(anchor, AnnotationJson.decodeAnchor(
+            """{"selector":"#rso > div:nth-of-type(2)","textSnippet":"Example search result","originX":16.5,"originY":240.0,"width":360.0,"height":120.0}"""
+        ))
+        assertEquals(null, AnnotationJson.decodeAnchor("null"))
+        assertEquals(null, AnnotationJson.decodeAnchor(""))
     }
 
     @Test

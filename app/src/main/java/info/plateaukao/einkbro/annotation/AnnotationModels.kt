@@ -18,12 +18,23 @@ enum class AnnotationTool(val wireName: String) {
 }
 
 @Serializable
+data class StrokeAnchor(
+    val selector: String,
+    val textSnippet: String = "",
+    val originX: Float,
+    val originY: Float,
+    val width: Float = 0f,
+    val height: Float = 0f,
+)
+
+@Serializable
 data class AnnotationStroke(
     val id: String,
     val tool: String,
     val color: String,
     val width: Float,
     val points: List<StrokePoint>,
+    val anchor: StrokeAnchor? = null,
 )
 
 object AnnotationUrlNormalizer {
@@ -58,4 +69,12 @@ object AnnotationJson {
 
     fun encodeStroke(stroke: AnnotationStroke): String =
         json.encodeToString(AnnotationStroke.serializer(), stroke)
+
+    fun decodeAnchor(raw: String): StrokeAnchor? {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank() || trimmed == "null") return null
+        return runCatching {
+            json.decodeFromString(StrokeAnchor.serializer(), trimmed)
+        }.getOrNull()
+    }
 }
