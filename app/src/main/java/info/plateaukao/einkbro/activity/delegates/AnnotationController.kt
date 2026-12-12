@@ -664,7 +664,7 @@ class AnnotationController(
 
             webView.evaluateJavascript(replayCall) { result ->
                 if (result == "true") {
-                    schedulePassthroughBufferReset()
+                    schedulePassthroughBufferReset(immediate = isEraser)
                 } else {
                     webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false) {
                         webView.evaluateJavascript(
@@ -672,7 +672,7 @@ class AnnotationController(
                                 "window.__einkbroPassthrough.replayStroke($pointsJson,$isEraser);" +
                                 "}",
                         ) {
-                            schedulePassthroughBufferReset()
+                            schedulePassthroughBufferReset(immediate = isEraser)
                         }
                     }
                 }
@@ -680,9 +680,9 @@ class AnnotationController(
         }
     }
 
-    private fun schedulePassthroughBufferReset() {
+    private fun schedulePassthroughBufferReset(immediate: Boolean) {
         overlayView.postDelayed(
-            { overlayView.finishAndRefreshBuffer() },
+            { overlayView.finishAndRefreshBuffer(immediate = immediate) },
             PASSTHROUGH_BUFFER_RESET_DELAY_MS,
         )
     }
@@ -784,8 +784,8 @@ class AnnotationController(
         private const val OVERLAY_ASSET_FILE = "annotation_overlay.js"
         private const val PASSTHROUGH_ASSET_FILE = "annotation_passthrough.js"
         private const val PASSTHROUGH_BUFFER_RESET_DELAY_MS = 60L
-        private val PEN_WIDTHS_CSS = floatArrayOf(2.5f, 4.5f, 8f)
-        private const val HIGHLIGHTER_WIDTH_CSS = 16f
+        private val PEN_WIDTHS_CSS = floatArrayOf(0.8f, 1.3f, 2.2f)
+        private const val HIGHLIGHTER_WIDTH_CSS = 12f
         private const val PEN_COLOR_HEX = "#000000"
         private const val HIGHLIGHTER_COLOR_HEX = "#888888"
     }

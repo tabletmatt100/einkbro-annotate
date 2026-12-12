@@ -13,8 +13,6 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import com.onyx.android.sdk.api.device.epd.EpdController
-import com.onyx.android.sdk.api.device.epd.UpdateMode
 import com.onyx.android.sdk.pen.RawInputCallback
 import com.onyx.android.sdk.pen.TouchHelper
 import com.onyx.android.sdk.data.note.TouchPoint
@@ -77,6 +75,12 @@ class AnnotationOverlayView @JvmOverloads constructor(
         }
     }
 
+    private val idleBufferFlushRunnable = Runnable {
+        if (isSessionActive && !isRawDrawingPaused) {
+            resetBooxRenderBuffer()
+        }
+    }
+
     private val surfaceCallback = object : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
             isSurfaceReady = true
@@ -99,7 +103,9 @@ class AnnotationOverlayView @JvmOverloads constructor(
     }
 
     private val rawInputCallback = object : RawInputCallback() {
-        override fun onBeginRawDrawing(b: Boolean, touchPoint: TouchPoint?) = Unit
+        override fun onBeginRawDrawing(b: Boolean, touchPoint: TouchPoint?) {
+            removeCallbacks(idleBufferFlushRunnable)
+        }
 
         override fun onEndRawDrawing(b: Boolean, touchPoint: TouchPoint?) = Unit
 
@@ -118,16 +124,21 @@ class AnnotationOverlayView @JvmOverloads constructor(
                     (SystemClock.uptimeMillis() - lastSideButtonDownTs) < SIDE_BUTTON_ERASE_WINDOW_MS
                 if (tool == AnnotationTool.ERASER || isSideButtonErase) {
                     onRawEraseFinished?.invoke(rawPoints)
+                    if (!deferBufferReset) {
+                        resetBooxRenderBuffer()
+                    }
                 } else {
                     onRawStrokeFinished?.invoke(rawPoints, tool, strokeColorHex, strokeWidthPx)
-                }
-                if (!deferBufferReset) {
-                    resetBooxRenderBuffer()
+                    if (!deferBufferReset) {
+                        scheduleIdleBufferFlush()
+                    }
                 }
             }
         }
 
-        override fun onBeginRawErasing(b: Boolean, touchPoint: TouchPoint?) = Unit
+        override fun onBeginRawErasing(b: Boolean, touchPoint: TouchPoint?) {
+            removeCallbacks(idleBufferFlushRunnable)
+        }
 
         override fun onEndRawErasing(b: Boolean, touchPoint: TouchPoint?) = Unit
 
@@ -174,6 +185,7 @@ class AnnotationOverlayView @JvmOverloads constructor(
 
     fun stopAnnotationSession() {
         removeCallbacks(resumeAfterScrollRunnable)
+        removeCallbacks(idleBufferFlushRunnable)
         isSessionActive = false
         isRawDrawingPaused = false
         previewPath.reset()
@@ -204,8 +216,18 @@ class AnnotationOverlayView @JvmOverloads constructor(
         }
     }
 
-    fun finishAndRefreshBuffer() {
-        resetBooxRenderBuffer()
+    fun finishAndRefreshBuffer(immediate: Boolean = false) {
+        if (immediate) {
+            removeCallbacks(idleBufferFlushRunnable)
+            resetBooxRenderBuffer()
+        } else {
+            scheduleIdleBufferFlush()
+        }
+    }
+
+    private fun scheduleIdleBufferFlush() {
+        removeCallbacks(idleBufferFlushRunnable)
+        postDelayed(idleBufferFlushRunnable, IDLE_BUFFER_FLUSH_DELAY_MS)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -221,8 +243,17 @@ class AnnotationOverlayView @JvmOverloads constructor(
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {
-        if (isSessionActive && hasStylusSideButton(event)) {
-            lastSideButtonDownTs = SystemClock.uptimeMillis()
+        if (isSessionActive) {
+            val toolType = event.getToolType(0)
+            if (BooxCompat.isBooxDevice && isRawDrawingPaused &&
+                (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER)
+            ) {
+                removeCallbacks(resumeAfterScrollRunnable)
+                resumeRawDrawing()
+            }
+            if (hasStylusSideButton(event)) {
+                lastSideButtonDownTs = SystemClock.uptimeMillis()
+            }
         }
         return super.onHoverEvent(event)
     }
@@ -238,20 +269,22 @@ class AnnotationOverlayView @JvmOverloads constructor(
         if (BooxCompat.isBooxDevice) {
             val toolType = event.getToolType(0)
             if (toolType == MotionEvent.TOOL_TYPE_FINGER) {
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        removeCallbacks(resumeAfterScrollRunnable)
-                        pauseRawDrawing()
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        removeCallbacks(resumeAfterScrollRunnable)
-                        postDelayed(resumeAfterScrollRunnable, FINGER_SCROLL_RESUME_DELAY_MS)
-                    }
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    removeCallbacks(idleBufferFlushRunnable)
+                    removeCallbacks(resumeAfterScrollRunnable)
+                    pauseRawDrawing()
+                    // Returning false means Android won't deliver ACTION_UP/CANCEL to this view,
+                    // so always schedule auto-resume here (and also resume immediately on stylus hover/touch).
+                    postDelayed(resumeAfterScrollRunnable, FINGER_SCROLL_RESUME_DELAY_MS)
                 }
                 // Let finger touches pass through to the WebView for scrolling/tapping.
                 return false
             }
             if (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER) {
+                if (isRawDrawingPaused) {
+                    removeCallbacks(resumeAfterScrollRunnable)
+                    resumeRawDrawing()
+                }
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> parent?.requestDisallowInterceptTouchEvent(true)
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
@@ -396,6 +429,11 @@ class AnnotationOverlayView @JvmOverloads constructor(
             } catch (_: Throwable) {
                 // Ignore if device SDK does not support side-button erase.
             }
+            try {
+                helper.setPenUpRefreshTimeMs(Int.MAX_VALUE)
+            } catch (_: Throwable) {
+                // Optional SDK tuning; ignore if unsupported on firmware.
+            }
             helper.enableFingerTouch(false)
             helper.setRawDrawingEnabled(!isRawDrawingPaused)
             helper.setRawDrawingRenderEnabled(!isRawDrawingPaused)
@@ -461,11 +499,9 @@ class AnnotationOverlayView @JvmOverloads constructor(
         val helper = touchHelper ?: return
         try {
             helper.setRawDrawingRenderEnabled(false)
-            clearSurfaceCanvas()
             if (isSessionActive && !isRawDrawingPaused) {
                 helper.setRawDrawingRenderEnabled(true)
             }
-            EpdController.invalidate(this, UpdateMode.DU)
         } catch (_: Throwable) {
             // Ignore SDK refresh failures.
         }
@@ -498,7 +534,8 @@ class AnnotationOverlayView @JvmOverloads constructor(
     }
 
     companion object {
-        private const val FINGER_SCROLL_RESUME_DELAY_MS = 300L
+        private const val FINGER_SCROLL_RESUME_DELAY_MS = 650L
+        private const val IDLE_BUFFER_FLUSH_DELAY_MS = 1500L
         private const val SIDE_BUTTON_ERASE_WINDOW_MS = 350L
     }
 }
