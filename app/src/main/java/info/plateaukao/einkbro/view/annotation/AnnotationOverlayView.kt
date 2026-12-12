@@ -251,6 +251,14 @@ class AnnotationOverlayView @JvmOverloads constructor(
                 // Let finger touches pass through to the WebView for scrolling/tapping.
                 return false
             }
+            if (toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER) {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> parent?.requestDisallowInterceptTouchEvent(true)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                return true
+            }
             return false
         }
 

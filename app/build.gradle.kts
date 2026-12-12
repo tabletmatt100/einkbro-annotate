@@ -62,7 +62,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "info.plateaukao.einkbro"
+        applicationId = "info.plateaukao.einkbro.annotate"
         minSdk = 24
         // targetSdk 36 defaults predictive back to on, which would stop KEYCODE_BACK
         // reaching BrowserActivity.onKeyDown -> KeyHandler; the manifest opts out

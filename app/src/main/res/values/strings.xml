@@ -2,7 +2,7 @@
 
 <resources>
     <!-- App -->
-    <string name="app_name">EinkBro</string>
+    <string name="app_name">EinkBro Annotate</string>
     <string name="list_empty">Current list is empty.</string>
     <string name="bookmarks">Bookmarks</string>
     <string name="album_title_history">History</string>
