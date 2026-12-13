@@ -586,6 +586,7 @@ open class BrowserActivity : FragmentActivity(), BrowserController {
         is BrowserAction.ShowSiteSettingsDialog -> showSiteSettingsDialog()
         is BrowserAction.ShowUserScriptCommands -> showUserScriptCommands()
         is BrowserAction.ToggleAnnotate -> annotationController.toggleAnnotationMode()
+        is BrowserAction.ShowAnnotateToolbar -> annotationController.showToolbarOrEnterAnnotationMode()
     }
 
     // ── BrowserController implementation ──────────────────────────────────

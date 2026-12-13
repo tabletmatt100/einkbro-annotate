@@ -112,4 +112,5 @@ sealed class BrowserAction {
     object ShowSiteSettingsDialog : BrowserAction()
     object ShowUserScriptCommands : BrowserAction()
     data object ToggleAnnotate : BrowserAction()
+    data object ShowAnnotateToolbar : BrowserAction()
 }

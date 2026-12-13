@@ -16,6 +16,7 @@ import info.plateaukao.einkbro.R
 import info.plateaukao.einkbro.unit.ViewUnit.dp
 import info.plateaukao.einkbro.view.ThemedBorders
 import info.plateaukao.einkbro.view.annotation.AnnotationOverlayView
+import info.plateaukao.einkbro.view.annotation.AnnotationToolbarHost
 
 class MainContentLayout(
     val root: ConstraintLayout,
@@ -43,6 +44,7 @@ class MainContentLayout(
     val externalSearchClose: ImageButton,
     val externalSearchActionContainer: LinearLayout,
     val annotationOverlayView: AnnotationOverlayView,
+    val annotationToolbarHost: AnnotationToolbarHost,
     val annotationToolbarView: ComposeView,
 ) {
     companion object {
@@ -365,18 +367,26 @@ class MainContentLayout(
             }
             root.addView(annotationOverlayView)
 
-            // Floating annotation toolbar (above annotationOverlayView)
-            val annotationToolbarView = ComposeView(context).apply {
-                id = R.id.annotation_toolbar_view
+            // Full-screen touch-passthrough host for floating annotation toolbar, slider, and drag trash
+            val annotationToolbarHost = AnnotationToolbarHost(context).apply {
+                id = View.generateViewId()
                 layoutParams = ConstraintLayout.LayoutParams(
-                    ConstraintLayout.LayoutParams.WRAP_CONTENT,
-                    ConstraintLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    topMargin = dpToPx(context, 12)
-                }
+                    ConstraintLayout.LayoutParams.MATCH_PARENT,
+                    ConstraintLayout.LayoutParams.MATCH_PARENT
+                )
                 visibility = View.GONE
             }
-            root.addView(annotationToolbarView)
+
+            // Floating annotation toolbar ComposeView inside host
+            val annotationToolbarView = ComposeView(context).apply {
+                id = R.id.annotation_toolbar_view
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            }
+            annotationToolbarHost.addView(annotationToolbarView)
+            root.addView(annotationToolbarHost)
 
             // Apply all constraints
             val constraintSet = ConstraintSet()
@@ -480,10 +490,11 @@ class MainContentLayout(
             constraintSet.connect(annotationOverlayView.id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
             constraintSet.connect(annotationOverlayView.id, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
 
-            // annotation_toolbar_view: top/start/end to parent (horizontally centered near top)
-            constraintSet.connect(annotationToolbarView.id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
-            constraintSet.connect(annotationToolbarView.id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
-            constraintSet.connect(annotationToolbarView.id, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
+            // annotationToolbarHost: all 4 edges to parent
+            constraintSet.connect(annotationToolbarHost.id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
+            constraintSet.connect(annotationToolbarHost.id, ConstraintSet.BOTTOM, ConstraintSet.PARENT_ID, ConstraintSet.BOTTOM)
+            constraintSet.connect(annotationToolbarHost.id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START)
+            constraintSet.connect(annotationToolbarHost.id, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
 
             constraintSet.applyTo(root)
 
@@ -513,6 +524,7 @@ class MainContentLayout(
                 externalSearchClose = externalSearchClose,
                 externalSearchActionContainer = externalSearchActionContainer,
                 annotationOverlayView = annotationOverlayView,
+                annotationToolbarHost = annotationToolbarHost,
                 annotationToolbarView = annotationToolbarView,
             )
         }

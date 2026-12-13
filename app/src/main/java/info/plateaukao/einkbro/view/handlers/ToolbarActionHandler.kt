@@ -47,6 +47,7 @@ class ToolbarActionHandler(
         ToolbarAction.ShareLink -> dispatch(BrowserAction.ShareLinkLongPress)
         ToolbarAction.Userscript ->
             activity.startActivity(UserScriptListActivity.createIntent(activity))
+        ToolbarAction.Annotate -> dispatch(BrowserAction.ShowAnnotateToolbar)
         else -> {}
     }
 

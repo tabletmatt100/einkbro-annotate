@@ -1,7 +1,9 @@
 package info.plateaukao.einkbro.activity.delegates
 
 import android.app.AlertDialog
+import android.content.Context
 import android.graphics.Color
+import android.graphics.Rect
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -11,7 +13,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
@@ -30,6 +32,11 @@ import info.plateaukao.einkbro.preference.ConfigManager
 import info.plateaukao.einkbro.view.EBWebView
 import info.plateaukao.einkbro.view.annotation.AnnotationOverlayView
 import info.plateaukao.einkbro.view.annotation.AnnotationToolbar
+import info.plateaukao.einkbro.view.annotation.AnnotationToolbarHost
+import info.plateaukao.einkbro.view.annotation.HIGHLIGHTER_WIDTH_MAX_CSS
+import info.plateaukao.einkbro.view.annotation.HIGHLIGHTER_WIDTH_MIN_CSS
+import info.plateaukao.einkbro.view.annotation.PEN_WIDTH_MAX_CSS
+import info.plateaukao.einkbro.view.annotation.PEN_WIDTH_MIN_CSS
 import info.plateaukao.einkbro.view.annotation.ViewportMetrics
 import info.plateaukao.einkbro.view.annotation.findErasedStrokeIds
 import info.plateaukao.einkbro.view.annotation.screenToPage
@@ -54,13 +61,30 @@ class AnnotationController(
     var isAnnotating: Boolean = false
         private set
 
+    private val annotationPrefs by lazy {
+        activity.getSharedPreferences(ANNOTATION_PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
     private var activeTool by mutableStateOf(AnnotationTool.PEN)
-    private var penWidthIndex by mutableIntStateOf(1)
+    private var penWidthCss by mutableFloatStateOf(
+        annotationPrefs.getFloat(KEY_PEN_WIDTH_CSS, DEFAULT_PEN_WIDTH_CSS)
+            .coerceIn(PEN_WIDTH_MIN_CSS, PEN_WIDTH_MAX_CSS)
+    )
+    private var highlighterWidthCss by mutableFloatStateOf(
+        annotationPrefs.getFloat(KEY_HIGHLIGHTER_WIDTH_CSS, DEFAULT_HIGHLIGHTER_WIDTH_CSS)
+            .coerceIn(HIGHLIGHTER_WIDTH_MIN_CSS, HIGHLIGHTER_WIDTH_MAX_CSS)
+    )
+    private var isWidthSliderOpen by mutableStateOf(false)
+    private var widthSliderTool by mutableStateOf(AnnotationTool.PEN)
     private var isInkVisible by mutableStateOf(true)
     private var canUndo by mutableStateOf(false)
     private var isPassthroughMode by mutableStateOf(false)
+    private var isToolbarVisible by mutableStateOf(false)
     private var wasAutoPassthrough = false
     private var dismissedAutoPassthroughKey: String? = null
+
+    private var lastToolbarWindowRects: List<Rect> = emptyList()
+    private var lastToolbarLocalRects: List<Rect> = emptyList()
 
     private var currentUrl: String? = null
     private val currentStrokes = mutableListOf<AnnotationStroke>()
@@ -72,18 +96,47 @@ class AnnotationController(
     private val overlayView: AnnotationOverlayView
         get() = state.binding.activityMainContent.annotationOverlayView
 
+    private val toolbarHost: AnnotationToolbarHost
+        get() = state.binding.activityMainContent.annotationToolbarHost
+
     private val toolbarView: ComposeView
         get() = state.binding.activityMainContent.annotationToolbarView
 
     fun toggleAnnotationMode() {
         if (isAnnotating) {
-            exitAnnotationMode()
+            if (!isPassthroughMode && !isToolbarVisible) {
+                setToolbarVisible(true)
+            } else {
+                exitAnnotationMode()
+            }
         } else {
-            enterAnnotationMode()
+            val isPassthrough = passthroughSiteStore.isPassthroughSite(currentWebViewOrNull()?.url)
+            enterAnnotationMode(
+                passthrough = isPassthrough,
+                auto = false,
+                showToolbar = !isPassthrough,
+            )
         }
     }
 
-    fun enterAnnotationMode(passthrough: Boolean = false, auto: Boolean = false) {
+    fun showToolbarOrEnterAnnotationMode() {
+        if (isAnnotating) {
+            setToolbarVisible(true)
+        } else {
+            val isPassthrough = passthroughSiteStore.isPassthroughSite(currentWebViewOrNull()?.url)
+            enterAnnotationMode(
+                passthrough = isPassthrough,
+                auto = false,
+                showToolbar = true,
+            )
+        }
+    }
+
+    fun enterAnnotationMode(
+        passthrough: Boolean = false,
+        auto: Boolean = false,
+        showToolbar: Boolean = !passthrough,
+    ) {
         if (isAnnotating || !state.isWebViewInitialized) return
         isAnnotating = true
         isPassthroughMode = passthrough
@@ -97,6 +150,11 @@ class AnnotationController(
 
         val overlay = overlayView
         overlay.deferBufferReset = passthrough
+        overlay.onRawStrokeStarted = {
+            if (isWidthSliderOpen) {
+                isWidthSliderOpen = false
+            }
+        }
         overlay.onRawStrokeFinished = { rawPoints, tool, colorHex, widthPx ->
             handleRawStrokeFinished(rawPoints, tool, colorHex, widthPx)
         }
@@ -108,9 +166,8 @@ class AnnotationController(
         }
         syncOverlayStyle()
 
-        ensureToolbarContent()
         overlay.visibility = View.VISIBLE
-        toolbarView.visibility = View.VISIBLE
+        setToolbarVisible(showToolbar)
         overlay.startAnnotationSession()
 
         if (passthrough) {
@@ -131,10 +188,10 @@ class AnnotationController(
         isPassthroughMode = false
         wasAutoPassthrough = false
 
+        setToolbarVisible(false)
         overlayView.deferBufferReset = false
         overlayView.stopAnnotationSession()
         overlayView.visibility = View.GONE
-        toolbarView.visibility = View.GONE
 
         state.swipeRefreshLayout.isEnabled =
             previousSwipeRefreshEnabled ?: config.browser.enablePullToRefresh
@@ -166,6 +223,10 @@ class AnnotationController(
     fun onResume() {
         if (isAnnotating) {
             overlayView.resumeRawDrawing()
+        } else {
+            currentWebViewOrNull()?.let { webView ->
+                syncPassthroughForWebView(webView, webView.url)
+            }
         }
     }
 
@@ -185,7 +246,7 @@ class AnnotationController(
 
         if (isConfigured) {
             if (!isAnnotating && dismissedAutoPassthroughKey != siteKey) {
-                enterAnnotationMode(passthrough = true, auto = true)
+                enterAnnotationMode(passthrough = true, auto = true, showToolbar = false)
             } else if (isAnnotating && isPassthroughMode) {
                 webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false)
             }
@@ -222,8 +283,10 @@ class AnnotationController(
                 activeTool = AnnotationTool.PEN
                 syncOverlayStyle()
             }
+            setToolbarVisible(false)
             webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false)
         } else {
+            setToolbarVisible(true)
             loadAnnotationsForWebView(webView, url, forceInject = true)
         }
     }
@@ -367,29 +430,101 @@ class AnnotationController(
             .show()
     }
 
+    private fun setToolbarVisible(visible: Boolean) {
+        isToolbarVisible = visible
+        if (!visible) {
+            isWidthSliderOpen = false
+            toolbarHost.isDraggingToolbar = false
+            toolbarHost.activeLocalRects = emptyList()
+            toolbarHost.visibility = View.GONE
+            overlayView.setExcludeRects(emptyList())
+        } else {
+            ensureToolbarContent()
+            toolbarHost.visibility = View.VISIBLE
+            toolbarHost.activeLocalRects = lastToolbarLocalRects
+            overlayView.setExcludeRects(lastToolbarWindowRects)
+        }
+    }
+
+    private fun updatePenWidth(widthCss: Float) {
+        val clamped = widthCss.coerceIn(PEN_WIDTH_MIN_CSS, PEN_WIDTH_MAX_CSS)
+        penWidthCss = clamped
+        annotationPrefs.edit().putFloat(KEY_PEN_WIDTH_CSS, clamped).apply()
+        syncOverlayStyle()
+    }
+
+    private fun updateHighlighterWidth(widthCss: Float) {
+        val clamped = widthCss.coerceIn(HIGHLIGHTER_WIDTH_MIN_CSS, HIGHLIGHTER_WIDTH_MAX_CSS)
+        highlighterWidthCss = clamped
+        annotationPrefs.edit().putFloat(KEY_HIGHLIGHTER_WIDTH_CSS, clamped).apply()
+        syncOverlayStyle()
+    }
+
+    private fun cyclePenWidthPreset() {
+        val next = PEN_WIDTH_PRESETS_CSS.firstOrNull { it > penWidthCss + 0.05f }
+            ?: PEN_WIDTH_PRESETS_CSS.first()
+        updatePenWidth(next)
+    }
+
     private fun ensureToolbarContent() {
         if (isToolbarContentSet) return
         isToolbarContentSet = true
         toolbarView.setContent {
             AnnotationToolbar(
                 activeTool = activeTool,
-                penWidthIndex = penWidthIndex,
+                penWidthCss = penWidthCss,
+                highlighterWidthCss = highlighterWidthCss,
+                isWidthSliderOpen = isWidthSliderOpen,
+                widthSliderTool = widthSliderTool,
                 canUndo = canUndo,
                 isInkVisible = isInkVisible,
                 onSelectTool = { tool ->
                     activeTool = tool
+                    if (isWidthSliderOpen && tool != widthSliderTool) {
+                        isWidthSliderOpen = false
+                    }
                     syncOverlayStyle()
                 },
                 onCyclePenWidth = {
-                    penWidthIndex = (penWidthIndex + 1) % PEN_WIDTHS_CSS.size
-                    syncOverlayStyle()
+                    cyclePenWidthPreset()
+                },
+                onOpenWidthSlider = { tool ->
+                    if (isWidthSliderOpen && widthSliderTool == tool) {
+                        isWidthSliderOpen = false
+                    } else {
+                        widthSliderTool = tool
+                        isWidthSliderOpen = true
+                    }
+                },
+                onCloseWidthSlider = {
+                    isWidthSliderOpen = false
+                },
+                onPenWidthChange = { newWidth ->
+                    updatePenWidth(newWidth)
+                },
+                onHighlighterWidthChange = { newWidth ->
+                    updateHighlighterWidth(newWidth)
                 },
                 onUndo = { undoLastStroke() },
                 onToggleInkVisibility = { toggleInkVisibility() },
                 onClearPage = { clearCurrentPage() },
                 onClose = { exitAnnotationMode() },
-                onBoundsChanged = { rect ->
-                    overlayView.setExcludeRects(listOf(rect))
+                onHideToolbar = { setToolbarVisible(false) },
+                onDragStateChanged = { dragging ->
+                    toolbarHost.isDraggingToolbar = dragging
+                    if (dragging) {
+                        overlayView.pauseRawDrawing()
+                    } else if (isAnnotating) {
+                        overlayView.resumeRawDrawing()
+                    }
+                },
+                onInteractiveBoundsChanged = { windowRects, localRects ->
+                    lastToolbarWindowRects = windowRects
+                    lastToolbarLocalRects = localRects
+                    if (isToolbarVisible) {
+                        toolbarHost.activeLocalRects = localRects
+                        overlayView.setExcludeRects(windowRects)
+                    }
                 },
                 isPassthroughMode = isPassthroughMode,
                 onTogglePassthrough = { togglePassthroughForCurrentSite() },
@@ -407,9 +542,8 @@ class AnnotationController(
     }
 
     private fun currentCssWidth(tool: AnnotationTool): Float = when (tool) {
-        AnnotationTool.HIGHLIGHTER -> HIGHLIGHTER_WIDTH_CSS
-        AnnotationTool.PEN, AnnotationTool.ERASER ->
-            PEN_WIDTHS_CSS[penWidthIndex.coerceIn(0, PEN_WIDTHS_CSS.lastIndex)]
+        AnnotationTool.HIGHLIGHTER -> highlighterWidthCss
+        AnnotationTool.PEN, AnnotationTool.ERASER -> penWidthCss
     }
 
     private fun currentColorHex(tool: AnnotationTool): String = when (tool) {
@@ -814,8 +948,12 @@ class AnnotationController(
         private const val OVERLAY_ASSET_FILE = "annotation_overlay.js"
         private const val PASSTHROUGH_ASSET_FILE = "annotation_passthrough.js"
         private const val PASSTHROUGH_BUFFER_RESET_DELAY_MS = 60L
-        private val PEN_WIDTHS_CSS = floatArrayOf(0.8f, 1.3f, 2.2f)
-        private const val HIGHLIGHTER_WIDTH_CSS = 12f
+        private const val ANNOTATION_PREFS_NAME = "einkbro_annotation_prefs"
+        private const val KEY_PEN_WIDTH_CSS = "pen_width_css"
+        private const val KEY_HIGHLIGHTER_WIDTH_CSS = "highlighter_width_css"
+        private val PEN_WIDTH_PRESETS_CSS = floatArrayOf(0.8f, 1.3f, 2.2f)
+        private const val DEFAULT_PEN_WIDTH_CSS = 1.3f
+        private const val DEFAULT_HIGHLIGHTER_WIDTH_CSS = 12f
         private const val PEN_COLOR_HEX = "#000000"
         private const val HIGHLIGHTER_COLOR_HEX = "#888888"
     }

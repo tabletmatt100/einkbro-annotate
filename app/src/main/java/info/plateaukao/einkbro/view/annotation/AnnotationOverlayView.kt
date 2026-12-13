@@ -53,6 +53,8 @@ class AnnotationOverlayView @JvmOverloads constructor(
 
     var onStylusHoverClick: ((rawX: Float, rawY: Float) -> Unit)? = null
 
+    var onRawStrokeStarted: (() -> Unit)? = null
+
     private var touchHelper: TouchHelper? = null
     private var isSessionActive: Boolean = false
     private var isRawDrawingPaused: Boolean = false
@@ -110,6 +112,7 @@ class AnnotationOverlayView @JvmOverloads constructor(
     private val rawInputCallback = object : RawInputCallback() {
         override fun onBeginRawDrawing(b: Boolean, touchPoint: TouchPoint?) {
             removeCallbacks(idleBufferFlushRunnable)
+            post { onRawStrokeStarted?.invoke() }
         }
 
         override fun onEndRawDrawing(b: Boolean, touchPoint: TouchPoint?) = Unit
@@ -357,6 +360,7 @@ class AnnotationOverlayView @JvmOverloads constructor(
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                onRawStrokeStarted?.invoke()
                 previewPath.reset()
                 previewPoints.clear()
                 isFallbackErasing = toolType == MotionEvent.TOOL_TYPE_ERASER ||
