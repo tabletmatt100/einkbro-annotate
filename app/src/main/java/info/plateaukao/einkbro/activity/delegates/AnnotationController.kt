@@ -1018,11 +1018,11 @@ class AnnotationController(
 
             webView.evaluateJavascript(replayCall) { result ->
                 if (result == "true") {
-                    schedulePassthroughBufferReset(immediate = isEraser || segments.size > 1)
+                    schedulePassthroughBufferReset(immediate = true)
                 } else {
                     webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false) {
                         webView.evaluateJavascript(fallbackCall) {
-                            schedulePassthroughBufferReset(immediate = isEraser || segments.size > 1)
+                            schedulePassthroughBufferReset(immediate = true)
                         }
                     }
                 }
@@ -1133,7 +1133,7 @@ class AnnotationController(
     companion object {
         private const val OVERLAY_ASSET_FILE = "annotation_overlay.js"
         private const val PASSTHROUGH_ASSET_FILE = "annotation_passthrough.js"
-        private const val PASSTHROUGH_BUFFER_RESET_DELAY_MS = 60L
+        private const val PASSTHROUGH_BUFFER_RESET_DELAY_MS = 40L
         private const val ANNOTATION_PREFS_NAME = "einkbro_annotation_prefs"
         private const val KEY_PEN_WIDTH_CSS = "pen_width_css"
         private const val KEY_HIGHLIGHTER_WIDTH_CSS = "highlighter_width_css"
