@@ -255,4 +255,71 @@ class CoordinateMapperTest {
         assertEquals(0.50f, high[1].p, 0.001f)
         assertEquals(0.95f, high[2].p, 0.001f)
     }
+
+    @Test
+    fun `trimLeadInTail removes landing hooks below ratio of stroke peak`() {
+        val stroke = listOf(
+            StrokePoint(0f, 0f, 0.08f),
+            StrokePoint(3f, 0f, 0.12f),
+            StrokePoint(6f, 0f, 0.45f),
+            StrokePoint(10f, 0f, 0.60f),
+        )
+        val trimmed = trimLeadInTail(stroke, leadInTrimRatio = 0.25f)
+        assertEquals(2, trimmed.size)
+        assertEquals(StrokePoint(6f, 0f, 0.45f), trimmed.first())
+    }
+
+    @Test
+    fun `smoothStrokePoints reduces jitter while anchoring endpoints`() {
+        val jittery = listOf(
+            StrokePoint(0f, 0f, 0.5f),
+            StrokePoint(5f, 4f, 0.5f),
+            StrokePoint(10f, 0f, 0.5f),
+        )
+        val smoothed = smoothStrokePoints(jittery, smoothing = 0.6f)
+        assertEquals(jittery.first(), smoothed.first())
+        assertEquals(jittery.last(), smoothed.last())
+        assertTrue(smoothed[1].y < jittery[1].y)
+    }
+
+    @Test
+    fun `applyVelocityThinning thins fast steps more than slow steps`() {
+        val slow = listOf(
+            StrokePoint(0f, 0f, 0.6f),
+            StrokePoint(1f, 0f, 0.6f),
+            StrokePoint(2f, 0f, 0.6f),
+        )
+        val fast = listOf(
+            StrokePoint(0f, 0f, 0.6f),
+            StrokePoint(12f, 0f, 0.6f),
+            StrokePoint(24f, 0f, 0.6f),
+        )
+        val slowOut = applyVelocityThinning(slow, velocityThinning = 0.8f)
+        val fastOut = applyVelocityThinning(fast, velocityThinning = 0.8f)
+        assertTrue(fastOut.last().p < slowOut.last().p)
+    }
+
+    @Test
+    fun `applyEndTaper tapers final points smoothly`() {
+        val pts = (0..5).map { i -> StrokePoint(i * 4f, 0f, 0.6f) }
+        val tapered = applyEndTaper(pts, endTaper = 0.8f)
+        assertEquals(0.6f, tapered.first().p, 0.001f)
+        assertTrue(tapered.last().p < tapered[tapered.lastIndex - 1].p)
+        assertTrue(tapered.last().p < 0.4f)
+    }
+
+    @Test
+    fun `processPenStroke runs full pipeline cleanly`() {
+        val raw = listOf(
+            StrokePoint(0f, 0f, 0.02f),
+            StrokePoint(4f, 0f, 0.40f),
+            StrokePoint(8f, 2f, 0.60f),
+            StrokePoint(12f, 0f, 0.55f),
+            StrokePoint(16f, 0f, 0.50f),
+            StrokePoint(22f, 0f, 0.10f),
+        )
+        val out = processPenStroke(raw, HandwritingSettings())
+        assertEquals(1, out.size)
+        assertTrue(out[0].size >= 3)
+    }
 }

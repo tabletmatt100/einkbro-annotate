@@ -13,12 +13,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Icon
 import androidx.compose.material.Slider
 import androidx.compose.material.SliderDefaults
@@ -89,9 +92,9 @@ fun AnnotationToolbar(
     isWidthSliderOpen: Boolean = false,
     widthSliderTool: AnnotationTool = AnnotationTool.PEN,
     isPressureSettingsOpen: Boolean = false,
-    pressureSensitivity: Float = DEFAULT_PRESSURE_SENSITIVITY,
-    minContactPressure: Float = DEFAULT_MIN_CONTACT_PRESSURE,
-    tailTrimRatio: Float = DEFAULT_TAIL_TRIM_RATIO,
+    handwritingSettings: HandwritingSettings = HandwritingSettings(),
+    isCompareOpen: Boolean = false,
+    compareOldSettings: HandwritingSettings = HandwritingSettings(),
     canUndo: Boolean = false,
     isInkVisible: Boolean = true,
     onSelectTool: (AnnotationTool) -> Unit,
@@ -102,9 +105,10 @@ fun AnnotationToolbar(
     onHighlighterWidthChange: (Float) -> Unit = {},
     onTogglePressureSettings: () -> Unit = {},
     onClosePressureSettings: () -> Unit = {},
-    onPressureSensitivityChange: (Float) -> Unit = {},
-    onMinContactPressureChange: (Float) -> Unit = {},
-    onTailTrimRatioChange: (Float) -> Unit = {},
+    onHandwritingSettingsChange: (HandwritingSettings) -> Unit = {},
+    onOpenCompare: () -> Unit = {},
+    onRevertCompare: () -> Unit = {},
+    onCloseCompare: () -> Unit = {},
     onUndo: () -> Unit,
     onToggleInkVisibility: () -> Unit,
     onClearPage: () -> Unit,
@@ -497,12 +501,9 @@ fun AnnotationToolbar(
 
             if (isPressureSettingsOpen) {
                 PressureSettingsCard(
-                    pressureSensitivity = pressureSensitivity,
-                    minContactPressure = minContactPressure,
-                    tailTrimRatio = tailTrimRatio,
-                    onPressureSensitivityChange = onPressureSensitivityChange,
-                    onMinContactPressureChange = onMinContactPressureChange,
-                    onTailTrimRatioChange = onTailTrimRatioChange,
+                    settings = handwritingSettings,
+                    onSettingsChange = onHandwritingSettingsChange,
+                    onOpenCompare = onOpenCompare,
                     onClose = onClosePressureSettings,
                     modifier = popoverModifier,
                 )
@@ -528,6 +529,17 @@ fun AnnotationToolbar(
                     modifier = popoverModifier,
                 )
             }
+        }
+
+        if (isCompareOpen) {
+            HandwritingCompareOverlay(
+                oldSettings = compareOldSettings,
+                currentSettings = handwritingSettings,
+                penWidthCss = penWidthCss,
+                onSettingsChange = onHandwritingSettingsChange,
+                onRevert = onRevertCompare,
+                onClose = onCloseCompare,
+            )
         }
     }
 }
@@ -624,42 +636,49 @@ private fun StrokeWidthSliderCard(
 
 @Composable
 private fun PressureSettingsCard(
-    pressureSensitivity: Float,
-    minContactPressure: Float,
-    tailTrimRatio: Float,
-    onPressureSensitivityChange: (Float) -> Unit,
-    onMinContactPressureChange: (Float) -> Unit,
-    onTailTrimRatioChange: (Float) -> Unit,
+    settings: HandwritingSettings,
+    onSettingsChange: (HandwritingSettings) -> Unit,
+    onOpenCompare: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cardShape = RoundedCornerShape(18.dp)
-    val sensitivityPct = (pressureSensitivity.coerceIn(PRESSURE_SENSITIVITY_MIN, PRESSURE_SENSITIVITY_MAX) * 100f)
-        .roundToInt()
-    val cutoffPct = (minContactPressure.coerceIn(MIN_CONTACT_PRESSURE_MIN, MIN_CONTACT_PRESSURE_MAX) * 100f)
-        .roundToInt()
-    val tailTrimPct = (tailTrimRatio.coerceIn(TAIL_TRIM_RATIO_MIN, TAIL_TRIM_RATIO_MAX) * 100f)
-        .roundToInt()
+    val pillShape = RoundedCornerShape(14.dp)
 
     Column(
         modifier = modifier
-            .width(268.dp)
+            .width(284.dp)
+            .heightIn(max = 420.dp)
             .clip(cardShape)
             .background(ToolbarSurface)
             .border(1.dp, ToolbarBorder, cardShape)
             .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                text = "Pressure",
+                text = "Writing",
                 fontSize = 13.sp,
                 color = ToolbarInk,
                 modifier = Modifier.weight(1f),
             )
+            Box(
+                modifier = Modifier
+                    .clip(pillShape)
+                    .background(ToolbarInk)
+                    .clickable(onClick = onOpenCompare)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Compare",
+                    fontSize = 11.sp,
+                    color = Color.White,
+                )
+            }
             Box(
                 modifier = Modifier
                     .size(26.dp)
@@ -669,117 +688,21 @@ private fun PressureSettingsCard(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Close pressure settings",
+                    contentDescription = "Close writing settings",
                     tint = ToolbarMutedInk,
                     modifier = Modifier.size(16.dp),
                 )
             }
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
         ) {
-            Text(
-                text = "Sensitivity",
-                fontSize = 12.sp,
-                color = ToolbarInk,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = if (sensitivityPct == 0) "Off" else "$sensitivityPct%",
-                fontSize = 12.sp,
-                color = ToolbarMutedInk,
+            HandwritingSettingsSliders(
+                settings = settings,
+                onSettingsChange = onSettingsChange,
             )
         }
-
-        Slider(
-            value = pressureSensitivity.coerceIn(PRESSURE_SENSITIVITY_MIN, PRESSURE_SENSITIVITY_MAX),
-            onValueChange = { raw ->
-                val stepped = (raw * 10f).roundToInt() / 10f
-                onPressureSensitivityChange(
-                    stepped.coerceIn(PRESSURE_SENSITIVITY_MIN, PRESSURE_SENSITIVITY_MAX)
-                )
-            },
-            valueRange = PRESSURE_SENSITIVITY_MIN..PRESSURE_SENSITIVITY_MAX,
-            colors = SliderDefaults.colors(
-                thumbColor = ToolbarInk,
-                activeTrackColor = ToolbarInk,
-                inactiveTrackColor = ToolbarBorder,
-            ),
-        )
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "Tail trim",
-                fontSize = 12.sp,
-                color = ToolbarInk,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = if (tailTrimPct == 0) "Off" else "$tailTrimPct%",
-                fontSize = 12.sp,
-                color = ToolbarMutedInk,
-            )
-        }
-
-        Slider(
-            value = tailTrimRatio.coerceIn(TAIL_TRIM_RATIO_MIN, TAIL_TRIM_RATIO_MAX),
-            onValueChange = { raw ->
-                val stepped = (raw * 20f).roundToInt() / 20f
-                onTailTrimRatioChange(
-                    stepped.coerceIn(TAIL_TRIM_RATIO_MIN, TAIL_TRIM_RATIO_MAX)
-                )
-            },
-            valueRange = TAIL_TRIM_RATIO_MIN..TAIL_TRIM_RATIO_MAX,
-            colors = SliderDefaults.colors(
-                thumbColor = ToolbarInk,
-                activeTrackColor = ToolbarInk,
-                inactiveTrackColor = ToolbarBorder,
-            ),
-        )
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = "Lift cutoff",
-                fontSize = 12.sp,
-                color = ToolbarInk,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = if (cutoffPct == 0) "Off" else "$cutoffPct%",
-                fontSize = 12.sp,
-                color = ToolbarMutedInk,
-            )
-        }
-
-        Slider(
-            value = minContactPressure.coerceIn(MIN_CONTACT_PRESSURE_MIN, MIN_CONTACT_PRESSURE_MAX),
-            onValueChange = { raw ->
-                val stepped = (raw * 100f).roundToInt() / 100f
-                onMinContactPressureChange(
-                    stepped.coerceIn(MIN_CONTACT_PRESSURE_MIN, MIN_CONTACT_PRESSURE_MAX)
-                )
-            },
-            valueRange = MIN_CONTACT_PRESSURE_MIN..MIN_CONTACT_PRESSURE_MAX,
-            colors = SliderDefaults.colors(
-                thumbColor = ToolbarInk,
-                activeTrackColor = ToolbarInk,
-                inactiveTrackColor = ToolbarBorder,
-            ),
-        )
-
-        Text(
-            text = "Tail trim snips lift-off flicks; lift cutoff splits grazes",
-            fontSize = 11.sp,
-            color = ToolbarMutedInk,
-        )
     }
 }
 
