@@ -241,6 +241,18 @@ class AnnotationOverlayView @JvmOverloads constructor(
         }
     }
 
+    fun refreshStrokeRegion(
+        targetView: android.view.View,
+        rawBounds: Rect?,
+        forceFullReset: Boolean = false,
+    ) {
+        if (!forceFullReset && rawBounds != null && BooxCompat.refreshScreenRegion(targetView, rawBounds)) {
+            scheduleIdleBufferFlush()
+        } else {
+            finishAndRefreshBuffer(immediate = true)
+        }
+    }
+
     private fun scheduleIdleBufferFlush() {
         removeCallbacks(idleBufferFlushRunnable)
         postDelayed(idleBufferFlushRunnable, IDLE_BUFFER_FLUSH_DELAY_MS)
