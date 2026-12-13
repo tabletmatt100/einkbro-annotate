@@ -20,6 +20,43 @@ object BooxCompat {
         }
     }
 
+    val maxTouchPressure: Float by lazy {
+        if (!isBooxDevice) {
+            1f
+        } else {
+            queryMaxTouchPressure() ?: DEFAULT_BOOX_MAX_PRESSURE
+        }
+    }
+
+    fun normalizeRawPressure(
+        rawPressure: Float,
+        maxPressure: Float = maxTouchPressure,
+    ): Float {
+        if (!rawPressure.isFinite() || rawPressure <= 0f) return 0f
+        val normalized = if (maxPressure > 1f) rawPressure / maxPressure else rawPressure
+        return normalized.coerceIn(0f, 1f)
+    }
+
+    private fun queryMaxTouchPressure(): Float? {
+        val candidates = listOf(
+            "com.onyx.android.sdk.api.device.epd.EpdController",
+            "com.onyx.android.sdk.device.EpdController",
+        )
+        for (className in candidates) {
+            try {
+                val clazz = Class.forName(className)
+                val method = clazz.getMethod("getMaxTouchPressure")
+                val value = (method.invoke(null) as? Number)?.toFloat()
+                if (value != null && value.isFinite() && value > 0f) {
+                    return value
+                }
+            } catch (_: Throwable) {
+                // Try next candidate or fall back to default.
+            }
+        }
+        return null
+    }
+
     fun initHiddenApiBypass() {
         if (isBooxDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             try {
@@ -29,4 +66,6 @@ object BooxCompat {
             }
         }
     }
+
+    private const val DEFAULT_BOOX_MAX_PRESSURE = 4096f
 }

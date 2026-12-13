@@ -2,6 +2,10 @@ package info.plateaukao.einkbro.view.annotation
 
 import info.plateaukao.einkbro.annotation.AnnotationStroke
 import info.plateaukao.einkbro.annotation.StrokePoint
+import kotlin.math.hypot
+
+const val DEFAULT_MIN_CONTACT_PRESSURE = 0.06f
+private const val TAP_MAX_TRAVEL_CSS = 8f
 
 data class ViewportMetrics(
     val scrollX: Float,
@@ -53,6 +57,48 @@ fun simplifyPoints(
 
     result.add(points.last())
     return result
+}
+
+/**
+ * Splits a raw stroke wherever stylus pressure drops below [minPressure] (e.g. light nib grazing
+ * between letters), eliminating unwanted connecting lines. Preserves short taps (< 8 CSS px) and
+ * strokes from devices that do not report pressure (all points <= 0).
+ */
+fun splitByPressureThreshold(
+    points: List<StrokePoint>,
+    minPressure: Float = DEFAULT_MIN_CONTACT_PRESSURE,
+): List<List<StrokePoint>> {
+    if (points.isEmpty() || minPressure <= 0f) return if (points.isEmpty()) emptyList() else listOf(points)
+
+    val hasPressureData = points.any { it.p.isFinite() && it.p > 0f }
+    if (!hasPressureData) return listOf(points)
+
+    val segments = mutableListOf<List<StrokePoint>>()
+    var current = mutableListOf<StrokePoint>()
+
+    for (pt in points) {
+        if (pt.p.isFinite() && pt.p >= minPressure) {
+            current.add(pt)
+        } else if (current.isNotEmpty()) {
+            segments.add(current)
+            current = mutableListOf()
+        }
+    }
+    if (current.isNotEmpty()) {
+        segments.add(current)
+    }
+
+    if (segments.isEmpty()) {
+        var totalTravel = 0f
+        for (i in 1 until points.size) {
+            totalTravel += hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
+        }
+        if (totalTravel < TAP_MAX_TRAVEL_CSS) {
+            return listOf(points)
+        }
+    }
+
+    return segments
 }
 
 fun findErasedStrokeIds(

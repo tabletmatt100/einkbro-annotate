@@ -42,6 +42,7 @@ import info.plateaukao.einkbro.view.annotation.findErasedStrokeIds
 import info.plateaukao.einkbro.view.annotation.screenToPage
 import info.plateaukao.einkbro.view.annotation.screenToViewport
 import info.plateaukao.einkbro.view.annotation.simplifyPoints
+import info.plateaukao.einkbro.view.annotation.splitByPressureThreshold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -637,51 +638,60 @@ class AnnotationController(
                 val (px, py) = screenToPage(pt.x, pt.y, metrics)
                 StrokePoint(px, py, pt.p)
             }
-            val simplified = simplifyPoints(mapped)
-            if (simplified.isEmpty()) return@queryViewportMetrics
-
-            val stroke = AnnotationStroke(
-                id = UUID.randomUUID().toString(),
-                tool = tool.wireName,
-                color = colorHex,
-                width = cssWidth,
-                points = simplified,
-            )
+            val segments = if (tool == AnnotationTool.PEN) {
+                splitByPressureThreshold(mapped)
+            } else {
+                listOf(mapped)
+            }.map { simplifyPoints(it) }.filter { it.isNotEmpty() }
+            if (segments.isEmpty()) {
+                overlayView.finishAndRefreshBuffer(immediate = true)
+                return@queryViewportMetrics
+            }
 
             currentUrl = targetUrl
-            currentStrokes.add(stroke)
-            undoStack.addLast(stroke)
-            canUndo = true
+            for (simplified in segments) {
+                val stroke = AnnotationStroke(
+                    id = UUID.randomUUID().toString(),
+                    tool = tool.wireName,
+                    color = colorHex,
+                    width = cssWidth,
+                    points = simplified,
+                )
 
-            val strokeJson = JSONObject.quote(AnnotationJson.encodeStroke(stroke))
-            val pushJs = "(function(){" +
-                "if(!window.__einkbroAnnotate) return null;" +
-                "var a=window.__einkbroAnnotate.addStroke($strokeJson);" +
-                "window.__einkbroAnnotate.setVisible($isInkVisible);" +
-                "return a;" +
-                "})()"
-            val onPushComplete: (String?) -> Unit = { rawAnchor ->
-                val anchor = parseReturnedAnchor(rawAnchor)
-                val persistedStroke = if (anchor != null) stroke.copy(anchor = anchor) else stroke
-                if (anchor != null) {
-                    val idx = currentStrokes.indexOfFirst { it.id == stroke.id }
-                    if (idx >= 0) {
-                        currentStrokes[idx] = persistedStroke
+                currentStrokes.add(stroke)
+                undoStack.addLast(stroke)
+                canUndo = true
+
+                val strokeJson = JSONObject.quote(AnnotationJson.encodeStroke(stroke))
+                val pushJs = "(function(){" +
+                    "if(!window.__einkbroAnnotate) return null;" +
+                    "var a=window.__einkbroAnnotate.addStroke($strokeJson);" +
+                    "window.__einkbroAnnotate.setVisible($isInkVisible);" +
+                    "return a;" +
+                    "})()"
+                val onPushComplete: (String?) -> Unit = { rawAnchor ->
+                    val anchor = parseReturnedAnchor(rawAnchor)
+                    val persistedStroke = if (anchor != null) stroke.copy(anchor = anchor) else stroke
+                    if (anchor != null) {
+                        val idx = currentStrokes.indexOfFirst { it.id == stroke.id }
+                        if (idx >= 0) {
+                            currentStrokes[idx] = persistedStroke
+                        }
+                        val undoIdx = undoStack.indexOfFirst { it.id == stroke.id }
+                        if (undoIdx >= 0) {
+                            undoStack[undoIdx] = persistedStroke
+                        }
                     }
-                    val undoIdx = undoStack.indexOfFirst { it.id == stroke.id }
-                    if (undoIdx >= 0) {
-                        undoStack[undoIdx] = persistedStroke
+                    activity.lifecycleScope.launch(Dispatchers.IO) {
+                        repository.addStroke(targetUrl, persistedStroke)
                     }
                 }
-                activity.lifecycleScope.launch(Dispatchers.IO) {
-                    repository.addStroke(targetUrl, persistedStroke)
-                }
-            }
-            if (hasOverlay) {
-                webView.evaluateJavascript(pushJs, onPushComplete)
-            } else {
-                webView.evaluateJsFile(OVERLAY_ASSET_FILE, withPrefix = false) {
+                if (hasOverlay) {
                     webView.evaluateJavascript(pushJs, onPushComplete)
+                } else {
+                    webView.evaluateJsFile(OVERLAY_ASSET_FILE, withPrefix = false) {
+                        webView.evaluateJavascript(pushJs, onPushComplete)
+                    }
                 }
             }
         }
@@ -815,28 +825,31 @@ class AnnotationController(
                 val (vx, vy) = screenToViewport(pt.x, pt.y, metrics)
                 StrokePoint(vx, vy, pt.p)
             }
-            val simplified = simplifyPoints(mapped, minDistanceCss = 1.0f)
-            if (simplified.isEmpty()) {
-                overlayView.finishAndRefreshBuffer()
+            val segments = if (!isEraser) {
+                splitByPressureThreshold(mapped)
+            } else {
+                listOf(mapped)
+            }.map { simplifyPoints(it, minDistanceCss = 1.0f) }.filter { it.isNotEmpty() }
+
+            if (segments.isEmpty()) {
+                overlayView.finishAndRefreshBuffer(immediate = true)
                 return@queryViewportMetrics
             }
 
-            val pointsJson = encodePassthroughPoints(simplified)
-            val replayCall = "if(window.__einkbroPassthrough){" +
-                "window.__einkbroPassthrough.replayStroke($pointsJson,$isEraser);" +
-                "true}else{false}"
+            val replayBody = segments.joinToString("") { seg ->
+                val pointsJson = encodePassthroughPoints(seg)
+                "window.__einkbroPassthrough.replayStroke($pointsJson,$isEraser);"
+            }
+            val replayCall = "if(window.__einkbroPassthrough){$replayBody;true}else{false}"
+            val fallbackCall = "if(window.__einkbroPassthrough){$replayBody}"
 
             webView.evaluateJavascript(replayCall) { result ->
                 if (result == "true") {
-                    schedulePassthroughBufferReset(immediate = isEraser)
+                    schedulePassthroughBufferReset(immediate = isEraser || segments.size > 1)
                 } else {
                     webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false) {
-                        webView.evaluateJavascript(
-                            "if(window.__einkbroPassthrough){" +
-                                "window.__einkbroPassthrough.replayStroke($pointsJson,$isEraser);" +
-                                "}",
-                        ) {
-                            schedulePassthroughBufferReset(immediate = isEraser)
+                        webView.evaluateJavascript(fallbackCall) {
+                            schedulePassthroughBufferReset(immediate = isEraser || segments.size > 1)
                         }
                     }
                 }
@@ -857,7 +870,7 @@ class AnnotationController(
             if (index > 0) append(',')
             val x = if (pt.x.isFinite()) pt.x else 0f
             val y = if (pt.y.isFinite()) pt.y else 0f
-            val p = if (pt.p.isFinite()) pt.p else 0.5f
+            val p = (if (pt.p.isFinite()) pt.p else 0.5f).coerceIn(0f, 1f)
             append('[')
             append(String.format(Locale.US, "%.2f", x))
             append(',')

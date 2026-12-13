@@ -19,7 +19,8 @@
 
   function normalizePressure(pt) {
     const p = pt && pt.length >= 3 ? Number(pt[2]) : NaN;
-    return Number.isFinite(p) && p > 0 ? p : 0.5;
+    if (!Number.isFinite(p) || p <= 0) return 0.5;
+    return p > 1 ? 1 : p;
   }
 
   function replayStroke(points, isEraser) {

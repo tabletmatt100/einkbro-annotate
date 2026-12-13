@@ -146,4 +146,56 @@ class CoordinateMapperTest {
         assertTrue(findErasedStrokeIds(emptyList(), listOf(StrokePoint(0f, 0f))).isEmpty())
         assertTrue(findErasedStrokeIds(listOf(stroke), emptyList()).isEmpty())
     }
+
+    @Test
+    fun `splitByPressureThreshold splits strokes across light-pressure grazes`() {
+        val points = listOf(
+            StrokePoint(0f, 0f, 0.02f),
+            StrokePoint(2f, 0f, 0.25f),
+            StrokePoint(5f, 0f, 0.45f),
+            StrokePoint(10f, 0f, 0.03f),
+            StrokePoint(18f, 0f, 0.01f),
+            StrokePoint(25f, 0f, 0.30f),
+            StrokePoint(30f, 0f, 0.50f),
+            StrokePoint(32f, 0f, 0.02f),
+        )
+
+        val segments = splitByPressureThreshold(points, minPressure = 0.06f)
+        assertEquals(2, segments.size)
+        assertEquals(listOf(StrokePoint(2f, 0f, 0.25f), StrokePoint(5f, 0f, 0.45f)), segments[0])
+        assertEquals(listOf(StrokePoint(25f, 0f, 0.30f), StrokePoint(30f, 0f, 0.50f)), segments[1])
+    }
+
+    @Test
+    fun `splitByPressureThreshold drops long ghost drags but keeps short taps`() {
+        val ghostDrag = listOf(
+            StrokePoint(0f, 0f, 0.02f),
+            StrokePoint(15f, 0f, 0.03f),
+            StrokePoint(30f, 0f, 0.01f),
+        )
+        assertTrue(splitByPressureThreshold(ghostDrag, minPressure = 0.06f).isEmpty())
+
+        val lightTap = listOf(
+            StrokePoint(10f, 10f, 0.02f),
+            StrokePoint(11f, 11f, 0.03f),
+        )
+        assertEquals(listOf(lightTap), splitByPressureThreshold(lightTap, minPressure = 0.06f))
+    }
+
+    @Test
+    fun `splitByPressureThreshold preserves strokes without pressure data`() {
+        val noPressure = listOf(
+            StrokePoint(0f, 0f, 0f),
+            StrokePoint(20f, 0f, 0f),
+        )
+        assertEquals(listOf(noPressure), splitByPressureThreshold(noPressure, minPressure = 0.06f))
+    }
+
+    @Test
+    fun `normalizeRawPressure scales raw Boox values to unit range`() {
+        assertEquals(0f, BooxCompat.normalizeRawPressure(0f, 4096f), 0.0001f)
+        assertEquals(0.5f, BooxCompat.normalizeRawPressure(2048f, 4096f), 0.0001f)
+        assertEquals(1f, BooxCompat.normalizeRawPressure(5000f, 4096f), 0.0001f)
+        assertEquals(0.4f, BooxCompat.normalizeRawPressure(0.4f, 1f), 0.0001f)
+    }
 }

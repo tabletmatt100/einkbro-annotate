@@ -121,7 +121,7 @@ class AnnotationOverlayView @JvmOverloads constructor(
 
         override fun onRawDrawingTouchPointListReceived(touchPointList: TouchPointList?) {
             val rawPoints = touchPointList?.points?.map { pt ->
-                StrokePoint(pt.x, pt.y, pt.pressure)
+                StrokePoint(pt.x, pt.y, BooxCompat.normalizeRawPressure(pt.pressure))
             }.orEmpty()
             if (rawPoints.isEmpty()) return
 
@@ -154,7 +154,7 @@ class AnnotationOverlayView @JvmOverloads constructor(
 
         override fun onRawErasingTouchPointListReceived(touchPointList: TouchPointList?) {
             val rawPoints = touchPointList?.points?.map { pt ->
-                StrokePoint(pt.x, pt.y, pt.pressure)
+                StrokePoint(pt.x, pt.y, BooxCompat.normalizeRawPressure(pt.pressure))
             }.orEmpty()
             if (rawPoints.isEmpty()) return
 
@@ -539,7 +539,8 @@ class AnnotationOverlayView @JvmOverloads constructor(
         try {
             val style = when (currentTool) {
                 AnnotationTool.HIGHLIGHTER -> TouchHelper.STROKE_STYLE_MARKER
-                AnnotationTool.PEN, AnnotationTool.ERASER -> TouchHelper.STROKE_STYLE_PENCIL
+                AnnotationTool.PEN -> TouchHelper.STROKE_STYLE_FOUNTAIN
+                AnnotationTool.ERASER -> TouchHelper.STROKE_STYLE_PENCIL
             }
             helper.setStrokeStyle(style)
             helper.setStrokeWidth(strokeWidthPx)
