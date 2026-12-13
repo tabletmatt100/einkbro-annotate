@@ -105,7 +105,7 @@ class AnnotationController(
     fun toggleAnnotationMode() {
         if (isAnnotating) {
             if (!isPassthroughMode && !isToolbarVisible) {
-                setToolbarVisible(true)
+                updateToolbarVisibility(true)
             } else {
                 exitAnnotationMode()
             }
@@ -121,7 +121,7 @@ class AnnotationController(
 
     fun showToolbarOrEnterAnnotationMode() {
         if (isAnnotating) {
-            setToolbarVisible(true)
+            updateToolbarVisibility(true)
         } else {
             val isPassthrough = passthroughSiteStore.isPassthroughSite(currentWebViewOrNull()?.url)
             enterAnnotationMode(
@@ -167,7 +167,7 @@ class AnnotationController(
         syncOverlayStyle()
 
         overlay.visibility = View.VISIBLE
-        setToolbarVisible(showToolbar)
+        updateToolbarVisibility(showToolbar)
         overlay.startAnnotationSession()
 
         if (passthrough) {
@@ -188,7 +188,7 @@ class AnnotationController(
         isPassthroughMode = false
         wasAutoPassthrough = false
 
-        setToolbarVisible(false)
+        updateToolbarVisibility(false)
         overlayView.deferBufferReset = false
         overlayView.stopAnnotationSession()
         overlayView.visibility = View.GONE
@@ -283,10 +283,10 @@ class AnnotationController(
                 activeTool = AnnotationTool.PEN
                 syncOverlayStyle()
             }
-            setToolbarVisible(false)
+            updateToolbarVisibility(false)
             webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false)
         } else {
-            setToolbarVisible(true)
+            updateToolbarVisibility(true)
             loadAnnotationsForWebView(webView, url, forceInject = true)
         }
     }
@@ -430,7 +430,7 @@ class AnnotationController(
             .show()
     }
 
-    private fun setToolbarVisible(visible: Boolean) {
+    private fun updateToolbarVisibility(visible: Boolean) {
         isToolbarVisible = visible
         if (!visible) {
             isWidthSliderOpen = false
@@ -509,7 +509,7 @@ class AnnotationController(
                 onToggleInkVisibility = { toggleInkVisibility() },
                 onClearPage = { clearCurrentPage() },
                 onClose = { exitAnnotationMode() },
-                onHideToolbar = { setToolbarVisible(false) },
+                onHideToolbar = { updateToolbarVisibility(false) },
                 onDragStateChanged = { dragging ->
                     toolbarHost.isDraggingToolbar = dragging
                     if (dragging) {
