@@ -5,6 +5,8 @@ import info.plateaukao.einkbro.annotation.StrokePoint
 import kotlin.math.hypot
 
 const val DEFAULT_MIN_CONTACT_PRESSURE = 0.06f
+const val DEFAULT_TAIL_TRIM_RATIO = 0.25f
+const val DEFAULT_PRESSURE_SENSITIVITY = 1.0f
 private const val TAP_MAX_TRAVEL_CSS = 8f
 
 data class ViewportMetrics(
@@ -99,6 +101,57 @@ fun splitByPressureThreshold(
     }
 
     return segments
+}
+
+/**
+ * Trims low-pressure trailing points at the end of a stroke (e.g. lift-off tails on "e")
+ * whose pressure falls below [tailTrimRatio] of the stroke's own peak pressure.
+ * Always preserves at least 2 points when given 2+ points.
+ */
+fun trimTrailingTail(
+    points: List<StrokePoint>,
+    tailTrimRatio: Float = DEFAULT_TAIL_TRIM_RATIO,
+): List<StrokePoint> {
+    if (points.size <= 2 || tailTrimRatio <= 0f) return points
+
+    var peak = 0f
+    for (pt in points) {
+        if (pt.p.isFinite() && pt.p > peak) {
+            peak = pt.p
+        }
+    }
+    if (peak <= 0f) return points
+
+    val threshold = peak * tailTrimRatio.coerceIn(0f, 0.9f)
+    var endIndex = points.lastIndex
+    while (endIndex > 1) {
+        val p = points[endIndex].p
+        if (!p.isFinite() || p < threshold) {
+            endIndex--
+        } else {
+            break
+        }
+    }
+    return if (endIndex == points.lastIndex) points else points.subList(0, endIndex + 1)
+}
+
+/**
+ * Scales pressure variation around neutral (0.5f) by [sensitivity].
+ * 0f produces flat uniform strokes (0.5f); 1f keeps raw pressure; >1f increases thin/thick contrast.
+ */
+fun applyPressureSensitivity(
+    points: List<StrokePoint>,
+    sensitivity: Float = DEFAULT_PRESSURE_SENSITIVITY,
+): List<StrokePoint> {
+    if (points.isEmpty()) return points
+    val s = sensitivity.coerceIn(0f, 1.5f)
+    if (s == 1f) return points
+    if (s <= 0f) return points.map { it.copy(p = 0.5f) }
+    return points.map { pt ->
+        val raw = if (pt.p.isFinite()) pt.p.coerceIn(0f, 1f) else 0.5f
+        val adjusted = (0.5f + (raw - 0.5f) * s).coerceIn(0.05f, 1f)
+        pt.copy(p = adjusted)
+    }
 }
 
 fun findErasedStrokeIds(

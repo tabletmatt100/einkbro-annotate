@@ -22,8 +22,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.Slider
 import androidx.compose.material.SliderDefaults
-import androidx.compose.material.Switch
-import androidx.compose.material.SwitchDefaults
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
@@ -76,8 +74,12 @@ const val PEN_WIDTH_MIN_CSS = 0.4f
 const val PEN_WIDTH_MAX_CSS = 6.0f
 const val HIGHLIGHTER_WIDTH_MIN_CSS = 4.0f
 const val HIGHLIGHTER_WIDTH_MAX_CSS = 28.0f
+const val PRESSURE_SENSITIVITY_MIN = 0.0f
+const val PRESSURE_SENSITIVITY_MAX = 1.5f
 const val MIN_CONTACT_PRESSURE_MIN = 0.0f
-const val MIN_CONTACT_PRESSURE_MAX = 0.20f
+const val MIN_CONTACT_PRESSURE_MAX = 0.50f
+const val TAIL_TRIM_RATIO_MIN = 0.0f
+const val TAIL_TRIM_RATIO_MAX = 0.70f
 
 @Composable
 fun AnnotationToolbar(
@@ -87,8 +89,9 @@ fun AnnotationToolbar(
     isWidthSliderOpen: Boolean = false,
     widthSliderTool: AnnotationTool = AnnotationTool.PEN,
     isPressureSettingsOpen: Boolean = false,
-    pressureSensitive: Boolean = true,
+    pressureSensitivity: Float = DEFAULT_PRESSURE_SENSITIVITY,
     minContactPressure: Float = DEFAULT_MIN_CONTACT_PRESSURE,
+    tailTrimRatio: Float = DEFAULT_TAIL_TRIM_RATIO,
     canUndo: Boolean = false,
     isInkVisible: Boolean = true,
     onSelectTool: (AnnotationTool) -> Unit,
@@ -99,8 +102,9 @@ fun AnnotationToolbar(
     onHighlighterWidthChange: (Float) -> Unit = {},
     onTogglePressureSettings: () -> Unit = {},
     onClosePressureSettings: () -> Unit = {},
-    onPressureSensitiveChange: (Boolean) -> Unit = {},
+    onPressureSensitivityChange: (Float) -> Unit = {},
     onMinContactPressureChange: (Float) -> Unit = {},
+    onTailTrimRatioChange: (Float) -> Unit = {},
     onUndo: () -> Unit,
     onToggleInkVisibility: () -> Unit,
     onClearPage: () -> Unit,
@@ -493,10 +497,12 @@ fun AnnotationToolbar(
 
             if (isPressureSettingsOpen) {
                 PressureSettingsCard(
-                    pressureSensitive = pressureSensitive,
+                    pressureSensitivity = pressureSensitivity,
                     minContactPressure = minContactPressure,
-                    onPressureSensitiveChange = onPressureSensitiveChange,
+                    tailTrimRatio = tailTrimRatio,
+                    onPressureSensitivityChange = onPressureSensitivityChange,
                     onMinContactPressureChange = onMinContactPressureChange,
+                    onTailTrimRatioChange = onTailTrimRatioChange,
                     onClose = onClosePressureSettings,
                     modifier = popoverModifier,
                 )
@@ -618,25 +624,31 @@ private fun StrokeWidthSliderCard(
 
 @Composable
 private fun PressureSettingsCard(
-    pressureSensitive: Boolean,
+    pressureSensitivity: Float,
     minContactPressure: Float,
-    onPressureSensitiveChange: (Boolean) -> Unit,
+    tailTrimRatio: Float,
+    onPressureSensitivityChange: (Float) -> Unit,
     onMinContactPressureChange: (Float) -> Unit,
+    onTailTrimRatioChange: (Float) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cardShape = RoundedCornerShape(18.dp)
+    val sensitivityPct = (pressureSensitivity.coerceIn(PRESSURE_SENSITIVITY_MIN, PRESSURE_SENSITIVITY_MAX) * 100f)
+        .roundToInt()
     val cutoffPct = (minContactPressure.coerceIn(MIN_CONTACT_PRESSURE_MIN, MIN_CONTACT_PRESSURE_MAX) * 100f)
+        .roundToInt()
+    val tailTrimPct = (tailTrimRatio.coerceIn(TAIL_TRIM_RATIO_MIN, TAIL_TRIM_RATIO_MAX) * 100f)
         .roundToInt()
 
     Column(
         modifier = modifier
-            .width(264.dp)
+            .width(268.dp)
             .clip(cardShape)
             .background(ToolbarSurface)
             .border(1.dp, ToolbarBorder, cardShape)
             .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -669,22 +681,66 @@ private fun PressureSettingsCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "Pressure sensitivity",
+                text = "Sensitivity",
                 fontSize = 12.sp,
                 color = ToolbarInk,
                 modifier = Modifier.weight(1f),
             )
-            Switch(
-                checked = pressureSensitive,
-                onCheckedChange = onPressureSensitiveChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = ToolbarInk,
-                    checkedTrackColor = Color(0xFFBDBDBD),
-                    uncheckedThumbColor = Color(0xFF777777),
-                    uncheckedTrackColor = ToolbarBorder,
-                ),
+            Text(
+                text = if (sensitivityPct == 0) "Off" else "$sensitivityPct%",
+                fontSize = 12.sp,
+                color = ToolbarMutedInk,
             )
         }
+
+        Slider(
+            value = pressureSensitivity.coerceIn(PRESSURE_SENSITIVITY_MIN, PRESSURE_SENSITIVITY_MAX),
+            onValueChange = { raw ->
+                val stepped = (raw * 10f).roundToInt() / 10f
+                onPressureSensitivityChange(
+                    stepped.coerceIn(PRESSURE_SENSITIVITY_MIN, PRESSURE_SENSITIVITY_MAX)
+                )
+            },
+            valueRange = PRESSURE_SENSITIVITY_MIN..PRESSURE_SENSITIVITY_MAX,
+            colors = SliderDefaults.colors(
+                thumbColor = ToolbarInk,
+                activeTrackColor = ToolbarInk,
+                inactiveTrackColor = ToolbarBorder,
+            ),
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Tail trim",
+                fontSize = 12.sp,
+                color = ToolbarInk,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = if (tailTrimPct == 0) "Off" else "$tailTrimPct%",
+                fontSize = 12.sp,
+                color = ToolbarMutedInk,
+            )
+        }
+
+        Slider(
+            value = tailTrimRatio.coerceIn(TAIL_TRIM_RATIO_MIN, TAIL_TRIM_RATIO_MAX),
+            onValueChange = { raw ->
+                val stepped = (raw * 20f).roundToInt() / 20f
+                onTailTrimRatioChange(
+                    stepped.coerceIn(TAIL_TRIM_RATIO_MIN, TAIL_TRIM_RATIO_MAX)
+                )
+            },
+            valueRange = TAIL_TRIM_RATIO_MIN..TAIL_TRIM_RATIO_MAX,
+            colors = SliderDefaults.colors(
+                thumbColor = ToolbarInk,
+                activeTrackColor = ToolbarInk,
+                inactiveTrackColor = ToolbarBorder,
+            ),
+        )
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -697,7 +753,7 @@ private fun PressureSettingsCard(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = "$cutoffPct%",
+                text = if (cutoffPct == 0) "Off" else "$cutoffPct%",
                 fontSize = 12.sp,
                 color = ToolbarMutedInk,
             )
@@ -720,7 +776,7 @@ private fun PressureSettingsCard(
         )
 
         Text(
-            text = "Higher cutoff removes stray lines between letters",
+            text = "Tail trim snips lift-off flicks; lift cutoff splits grazes",
             fontSize = 11.sp,
             color = ToolbarMutedInk,
         )

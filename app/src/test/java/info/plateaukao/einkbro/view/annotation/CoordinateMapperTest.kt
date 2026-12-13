@@ -198,4 +198,61 @@ class CoordinateMapperTest {
         assertEquals(1f, BooxCompat.normalizeRawPressure(5000f, 4096f), 0.0001f)
         assertEquals(0.4f, BooxCompat.normalizeRawPressure(0.4f, 1f), 0.0001f)
     }
+
+    @Test
+    fun `trimTrailingTail removes lift-off tail below ratio of stroke peak`() {
+        val stroke = listOf(
+            StrokePoint(0f, 0f, 0.30f),
+            StrokePoint(4f, 0f, 0.60f),
+            StrokePoint(8f, 0f, 0.55f),
+            StrokePoint(12f, 0f, 0.35f),
+            StrokePoint(16f, 0f, 0.14f),
+            StrokePoint(22f, 0f, 0.09f),
+            StrokePoint(30f, 0f, 0.06f),
+        )
+
+        // Peak = 0.60, ratio = 0.30 -> threshold = 0.18 -> trims last 3 points
+        val trimmed = trimTrailingTail(stroke, tailTrimRatio = 0.30f)
+        assertEquals(4, trimmed.size)
+        assertEquals(StrokePoint(12f, 0f, 0.35f), trimmed.last())
+    }
+
+    @Test
+    fun `trimTrailingTail keeps stroke unchanged when ratio is zero or no pressure`() {
+        val stroke = listOf(
+            StrokePoint(0f, 0f, 0.5f),
+            StrokePoint(5f, 0f, 0.1f),
+            StrokePoint(10f, 0f, 0.05f),
+        )
+        assertEquals(stroke, trimTrailingTail(stroke, tailTrimRatio = 0f))
+
+        val noPressure = listOf(
+            StrokePoint(0f, 0f, 0f),
+            StrokePoint(5f, 0f, 0f),
+            StrokePoint(10f, 0f, 0f),
+        )
+        assertEquals(noPressure, trimTrailingTail(noPressure, tailTrimRatio = 0.4f))
+    }
+
+    @Test
+    fun `applyPressureSensitivity flattens at zero and scales contrast around neutral`() {
+        val pts = listOf(
+            StrokePoint(0f, 0f, 0.2f),
+            StrokePoint(5f, 0f, 0.5f),
+            StrokePoint(10f, 0f, 0.8f),
+        )
+
+        val flat = applyPressureSensitivity(pts, sensitivity = 0f)
+        assertTrue(flat.all { it.p == 0.5f })
+
+        val mild = applyPressureSensitivity(pts, sensitivity = 0.5f)
+        assertEquals(0.35f, mild[0].p, 0.001f)
+        assertEquals(0.50f, mild[1].p, 0.001f)
+        assertEquals(0.65f, mild[2].p, 0.001f)
+
+        val high = applyPressureSensitivity(pts, sensitivity = 1.5f)
+        assertEquals(0.05f, high[0].p, 0.001f)
+        assertEquals(0.50f, high[1].p, 0.001f)
+        assertEquals(0.95f, high[2].p, 0.001f)
+    }
 }

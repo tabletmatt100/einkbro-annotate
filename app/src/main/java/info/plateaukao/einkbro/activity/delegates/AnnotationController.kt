@@ -34,18 +34,26 @@ import info.plateaukao.einkbro.view.annotation.AnnotationOverlayView
 import info.plateaukao.einkbro.view.annotation.AnnotationToolbar
 import info.plateaukao.einkbro.view.annotation.AnnotationToolbarHost
 import info.plateaukao.einkbro.view.annotation.DEFAULT_MIN_CONTACT_PRESSURE
+import info.plateaukao.einkbro.view.annotation.DEFAULT_PRESSURE_SENSITIVITY
+import info.plateaukao.einkbro.view.annotation.DEFAULT_TAIL_TRIM_RATIO
 import info.plateaukao.einkbro.view.annotation.HIGHLIGHTER_WIDTH_MAX_CSS
 import info.plateaukao.einkbro.view.annotation.HIGHLIGHTER_WIDTH_MIN_CSS
 import info.plateaukao.einkbro.view.annotation.MIN_CONTACT_PRESSURE_MAX
 import info.plateaukao.einkbro.view.annotation.MIN_CONTACT_PRESSURE_MIN
 import info.plateaukao.einkbro.view.annotation.PEN_WIDTH_MAX_CSS
 import info.plateaukao.einkbro.view.annotation.PEN_WIDTH_MIN_CSS
+import info.plateaukao.einkbro.view.annotation.PRESSURE_SENSITIVITY_MAX
+import info.plateaukao.einkbro.view.annotation.PRESSURE_SENSITIVITY_MIN
+import info.plateaukao.einkbro.view.annotation.TAIL_TRIM_RATIO_MAX
+import info.plateaukao.einkbro.view.annotation.TAIL_TRIM_RATIO_MIN
 import info.plateaukao.einkbro.view.annotation.ViewportMetrics
+import info.plateaukao.einkbro.view.annotation.applyPressureSensitivity
 import info.plateaukao.einkbro.view.annotation.findErasedStrokeIds
 import info.plateaukao.einkbro.view.annotation.screenToPage
 import info.plateaukao.einkbro.view.annotation.screenToViewport
 import info.plateaukao.einkbro.view.annotation.simplifyPoints
 import info.plateaukao.einkbro.view.annotation.splitByPressureThreshold
+import info.plateaukao.einkbro.view.annotation.trimTrailingTail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -81,12 +89,19 @@ class AnnotationController(
     private var isWidthSliderOpen by mutableStateOf(false)
     private var widthSliderTool by mutableStateOf(AnnotationTool.PEN)
     private var isPressureSettingsOpen by mutableStateOf(false)
-    private var pressureSensitive by mutableStateOf(
-        annotationPrefs.getBoolean(KEY_PRESSURE_SENSITIVE, true)
+    private var pressureSensitivity by mutableFloatStateOf(
+        annotationPrefs.getFloat(
+            KEY_PRESSURE_SENSITIVITY,
+            if (annotationPrefs.getBoolean(KEY_PRESSURE_SENSITIVE, true)) DEFAULT_PRESSURE_SENSITIVITY else 0f,
+        ).coerceIn(PRESSURE_SENSITIVITY_MIN, PRESSURE_SENSITIVITY_MAX)
     )
     private var minContactPressure by mutableFloatStateOf(
         annotationPrefs.getFloat(KEY_MIN_CONTACT_PRESSURE, DEFAULT_MIN_CONTACT_PRESSURE)
             .coerceIn(MIN_CONTACT_PRESSURE_MIN, MIN_CONTACT_PRESSURE_MAX)
+    )
+    private var tailTrimRatio by mutableFloatStateOf(
+        annotationPrefs.getFloat(KEY_TAIL_TRIM_RATIO, DEFAULT_TAIL_TRIM_RATIO)
+            .coerceIn(TAIL_TRIM_RATIO_MIN, TAIL_TRIM_RATIO_MAX)
     )
     private var passthroughHostWidthCss: Float? = null
     private var isInkVisible by mutableStateOf(true)
@@ -487,9 +502,13 @@ class AnnotationController(
         syncOverlayStyle()
     }
 
-    private fun updatePressureSensitive(enabled: Boolean) {
-        pressureSensitive = enabled
-        annotationPrefs.edit().putBoolean(KEY_PRESSURE_SENSITIVE, enabled).apply()
+    private fun updatePressureSensitivity(sensitivity: Float) {
+        val clamped = sensitivity.coerceIn(PRESSURE_SENSITIVITY_MIN, PRESSURE_SENSITIVITY_MAX)
+        pressureSensitivity = clamped
+        annotationPrefs.edit()
+            .putFloat(KEY_PRESSURE_SENSITIVITY, clamped)
+            .putBoolean(KEY_PRESSURE_SENSITIVE, clamped > 0f)
+            .apply()
         syncOverlayStyle()
     }
 
@@ -497,6 +516,12 @@ class AnnotationController(
         val clamped = cutoff.coerceIn(MIN_CONTACT_PRESSURE_MIN, MIN_CONTACT_PRESSURE_MAX)
         minContactPressure = clamped
         annotationPrefs.edit().putFloat(KEY_MIN_CONTACT_PRESSURE, clamped).apply()
+    }
+
+    private fun updateTailTrimRatio(ratio: Float) {
+        val clamped = ratio.coerceIn(TAIL_TRIM_RATIO_MIN, TAIL_TRIM_RATIO_MAX)
+        tailTrimRatio = clamped
+        annotationPrefs.edit().putFloat(KEY_TAIL_TRIM_RATIO, clamped).apply()
     }
 
     private fun syncPassthroughHostStyle(webView: EBWebView) {
@@ -537,8 +562,9 @@ class AnnotationController(
                 isWidthSliderOpen = isWidthSliderOpen,
                 widthSliderTool = widthSliderTool,
                 isPressureSettingsOpen = isPressureSettingsOpen,
-                pressureSensitive = pressureSensitive,
+                pressureSensitivity = pressureSensitivity,
                 minContactPressure = minContactPressure,
+                tailTrimRatio = tailTrimRatio,
                 canUndo = canUndo,
                 isInkVisible = isInkVisible,
                 onSelectTool = { tool ->
@@ -576,11 +602,14 @@ class AnnotationController(
                 onClosePressureSettings = {
                     isPressureSettingsOpen = false
                 },
-                onPressureSensitiveChange = { enabled ->
-                    updatePressureSensitive(enabled)
+                onPressureSensitivityChange = { sensitivity ->
+                    updatePressureSensitivity(sensitivity)
                 },
                 onMinContactPressureChange = { cutoff ->
                     updateMinContactPressure(cutoff)
+                },
+                onTailTrimRatioChange = { ratio ->
+                    updateTailTrimRatio(ratio)
                 },
                 onUndo = { undoLastStroke() },
                 onToggleInkVisibility = { toggleInkVisibility() },
@@ -614,7 +643,7 @@ class AnnotationController(
         val density = activity.resources.displayMetrics.density.coerceAtLeast(1f)
         val overlay = overlayView
         overlay.currentTool = activeTool
-        overlay.pressureSensitive = pressureSensitive
+        overlay.pressureSensitive = pressureSensitivity > 0f
         overlay.strokeColorHex = currentColorHex(activeTool)
         val effectiveCssWidth = if (isPassthroughMode && activeTool == AnnotationTool.PEN) {
             passthroughHostWidthCss ?: currentCssWidth(activeTool)
@@ -722,6 +751,8 @@ class AnnotationController(
             }
             val segments = if (tool == AnnotationTool.PEN) {
                 splitByPressureThreshold(mapped, minPressure = minContactPressure)
+                    .map { trimTrailingTail(it, tailTrimRatio = tailTrimRatio) }
+                    .map { applyPressureSensitivity(it, sensitivity = pressureSensitivity) }
             } else {
                 listOf(mapped)
             }.map { simplifyPoints(it) }.filter { it.isNotEmpty() }
@@ -909,16 +940,11 @@ class AnnotationController(
             }
             val segments = if (!isEraser) {
                 splitByPressureThreshold(mapped, minPressure = minContactPressure)
+                    .map { trimTrailingTail(it, tailTrimRatio = tailTrimRatio) }
+                    .map { applyPressureSensitivity(it, sensitivity = pressureSensitivity) }
             } else {
                 listOf(mapped)
             }.map { simplifyPoints(it, minDistanceCss = 1.0f) }.filter { it.isNotEmpty() }
-                .map { seg ->
-                    if (!isEraser && !pressureSensitive) {
-                        seg.map { it.copy(p = 0.5f) }
-                    } else {
-                        seg
-                    }
-                }
 
             if (segments.isEmpty()) {
                 overlayView.finishAndRefreshBuffer(immediate = true)
@@ -1054,7 +1080,9 @@ class AnnotationController(
         private const val KEY_PEN_WIDTH_CSS = "pen_width_css"
         private const val KEY_HIGHLIGHTER_WIDTH_CSS = "highlighter_width_css"
         private const val KEY_PRESSURE_SENSITIVE = "pressure_sensitive"
+        private const val KEY_PRESSURE_SENSITIVITY = "pressure_sensitivity"
         private const val KEY_MIN_CONTACT_PRESSURE = "min_contact_pressure"
+        private const val KEY_TAIL_TRIM_RATIO = "tail_trim_ratio"
         private val PEN_WIDTH_PRESETS_CSS = floatArrayOf(0.8f, 1.3f, 2.2f)
         private const val DEFAULT_PEN_WIDTH_CSS = 1.3f
         private const val DEFAULT_HIGHLIGHTER_WIDTH_CSS = 12f
