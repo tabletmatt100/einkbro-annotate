@@ -33,8 +33,11 @@ import info.plateaukao.einkbro.view.EBWebView
 import info.plateaukao.einkbro.view.annotation.AnnotationOverlayView
 import info.plateaukao.einkbro.view.annotation.AnnotationToolbar
 import info.plateaukao.einkbro.view.annotation.AnnotationToolbarHost
+import info.plateaukao.einkbro.view.annotation.DEFAULT_MIN_CONTACT_PRESSURE
 import info.plateaukao.einkbro.view.annotation.HIGHLIGHTER_WIDTH_MAX_CSS
 import info.plateaukao.einkbro.view.annotation.HIGHLIGHTER_WIDTH_MIN_CSS
+import info.plateaukao.einkbro.view.annotation.MIN_CONTACT_PRESSURE_MAX
+import info.plateaukao.einkbro.view.annotation.MIN_CONTACT_PRESSURE_MIN
 import info.plateaukao.einkbro.view.annotation.PEN_WIDTH_MAX_CSS
 import info.plateaukao.einkbro.view.annotation.PEN_WIDTH_MIN_CSS
 import info.plateaukao.einkbro.view.annotation.ViewportMetrics
@@ -77,6 +80,15 @@ class AnnotationController(
     )
     private var isWidthSliderOpen by mutableStateOf(false)
     private var widthSliderTool by mutableStateOf(AnnotationTool.PEN)
+    private var isPressureSettingsOpen by mutableStateOf(false)
+    private var pressureSensitive by mutableStateOf(
+        annotationPrefs.getBoolean(KEY_PRESSURE_SENSITIVE, true)
+    )
+    private var minContactPressure by mutableFloatStateOf(
+        annotationPrefs.getFloat(KEY_MIN_CONTACT_PRESSURE, DEFAULT_MIN_CONTACT_PRESSURE)
+            .coerceIn(MIN_CONTACT_PRESSURE_MIN, MIN_CONTACT_PRESSURE_MAX)
+    )
+    private var passthroughHostWidthCss: Float? = null
     private var isInkVisible by mutableStateOf(true)
     private var canUndo by mutableStateOf(false)
     private var isPassthroughMode by mutableStateOf(false)
@@ -155,6 +167,9 @@ class AnnotationController(
             if (isWidthSliderOpen) {
                 isWidthSliderOpen = false
             }
+            if (isPressureSettingsOpen) {
+                isPressureSettingsOpen = false
+            }
         }
         overlay.onRawStrokeFinished = { rawPoints, tool, colorHex, widthPx ->
             handleRawStrokeFinished(rawPoints, tool, colorHex, widthPx)
@@ -172,8 +187,11 @@ class AnnotationController(
         overlay.startAnnotationSession()
 
         if (passthrough) {
-            state.ebWebView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false)
+            state.ebWebView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false) {
+                syncPassthroughHostStyle(state.ebWebView)
+            }
         } else {
+            passthroughHostWidthCss = null
             loadAnnotationsForWebView(state.ebWebView, state.ebWebView.url, forceInject = true)
         }
         onAnnotationModeChanged()
@@ -188,6 +206,7 @@ class AnnotationController(
         isAnnotating = false
         isPassthroughMode = false
         wasAutoPassthrough = false
+        passthroughHostWidthCss = null
 
         updateToolbarVisibility(false)
         overlayView.deferBufferReset = false
@@ -249,7 +268,9 @@ class AnnotationController(
             if (!isAnnotating && dismissedAutoPassthroughKey != siteKey) {
                 enterAnnotationMode(passthrough = true, auto = true, showToolbar = false)
             } else if (isAnnotating && isPassthroughMode) {
-                webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false)
+                webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false) {
+                    syncPassthroughHostStyle(webView)
+                }
             }
         } else {
             if (isAnnotating && wasAutoPassthrough) {
@@ -285,8 +306,12 @@ class AnnotationController(
                 syncOverlayStyle()
             }
             updateToolbarVisibility(false)
-            webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false)
+            webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false) {
+                syncPassthroughHostStyle(webView)
+            }
         } else {
+            passthroughHostWidthCss = null
+            syncOverlayStyle()
             updateToolbarVisibility(true)
             loadAnnotationsForWebView(webView, url, forceInject = true)
         }
@@ -435,6 +460,7 @@ class AnnotationController(
         isToolbarVisible = visible
         if (!visible) {
             isWidthSliderOpen = false
+            isPressureSettingsOpen = false
             toolbarHost.isDraggingToolbar = false
             toolbarHost.activeLocalRects = emptyList()
             toolbarHost.visibility = View.GONE
@@ -461,6 +487,35 @@ class AnnotationController(
         syncOverlayStyle()
     }
 
+    private fun updatePressureSensitive(enabled: Boolean) {
+        pressureSensitive = enabled
+        annotationPrefs.edit().putBoolean(KEY_PRESSURE_SENSITIVE, enabled).apply()
+        syncOverlayStyle()
+    }
+
+    private fun updateMinContactPressure(cutoff: Float) {
+        val clamped = cutoff.coerceIn(MIN_CONTACT_PRESSURE_MIN, MIN_CONTACT_PRESSURE_MAX)
+        minContactPressure = clamped
+        annotationPrefs.edit().putFloat(KEY_MIN_CONTACT_PRESSURE, clamped).apply()
+    }
+
+    private fun syncPassthroughHostStyle(webView: EBWebView) {
+        if (!isAnnotating || !isPassthroughMode || webView !== currentWebViewOrNull()) return
+        val js = "(function(){" +
+            "if(typeof window.__einkbroInkWidth==='function') return window.__einkbroInkWidth();" +
+            "if(typeof window.inkWidth==='number') return window.inkWidth;" +
+            "return null;" +
+            "})()"
+        webView.evaluateJavascript(js) { raw ->
+            val parsed = raw?.trim()?.toFloatOrNull()
+            val valid = parsed?.takeIf { it.isFinite() && it in PEN_WIDTH_MIN_CSS..PEN_WIDTH_MAX_CSS }
+            if (valid != passthroughHostWidthCss) {
+                passthroughHostWidthCss = valid
+                syncOverlayStyle()
+            }
+        }
+    }
+
     private fun cyclePenWidthPreset() {
         val next = PEN_WIDTH_PRESETS_CSS.firstOrNull { it > penWidthCss + 0.05f }
             ?: PEN_WIDTH_PRESETS_CSS.first()
@@ -473,10 +528,17 @@ class AnnotationController(
         toolbarView.setContent {
             AnnotationToolbar(
                 activeTool = activeTool,
-                penWidthCss = penWidthCss,
+                penWidthCss = if (isPassthroughMode) {
+                    passthroughHostWidthCss ?: penWidthCss
+                } else {
+                    penWidthCss
+                },
                 highlighterWidthCss = highlighterWidthCss,
                 isWidthSliderOpen = isWidthSliderOpen,
                 widthSliderTool = widthSliderTool,
+                isPressureSettingsOpen = isPressureSettingsOpen,
+                pressureSensitive = pressureSensitive,
+                minContactPressure = minContactPressure,
                 canUndo = canUndo,
                 isInkVisible = isInkVisible,
                 onSelectTool = { tool ->
@@ -490,6 +552,7 @@ class AnnotationController(
                     cyclePenWidthPreset()
                 },
                 onOpenWidthSlider = { tool ->
+                    isPressureSettingsOpen = false
                     if (isWidthSliderOpen && widthSliderTool == tool) {
                         isWidthSliderOpen = false
                     } else {
@@ -505,6 +568,19 @@ class AnnotationController(
                 },
                 onHighlighterWidthChange = { newWidth ->
                     updateHighlighterWidth(newWidth)
+                },
+                onTogglePressureSettings = {
+                    isWidthSliderOpen = false
+                    isPressureSettingsOpen = !isPressureSettingsOpen
+                },
+                onClosePressureSettings = {
+                    isPressureSettingsOpen = false
+                },
+                onPressureSensitiveChange = { enabled ->
+                    updatePressureSensitive(enabled)
+                },
+                onMinContactPressureChange = { cutoff ->
+                    updateMinContactPressure(cutoff)
                 },
                 onUndo = { undoLastStroke() },
                 onToggleInkVisibility = { toggleInkVisibility() },
@@ -538,8 +614,14 @@ class AnnotationController(
         val density = activity.resources.displayMetrics.density.coerceAtLeast(1f)
         val overlay = overlayView
         overlay.currentTool = activeTool
+        overlay.pressureSensitive = pressureSensitive
         overlay.strokeColorHex = currentColorHex(activeTool)
-        overlay.strokeWidthPx = currentCssWidth(activeTool) * density
+        val effectiveCssWidth = if (isPassthroughMode && activeTool == AnnotationTool.PEN) {
+            passthroughHostWidthCss ?: currentCssWidth(activeTool)
+        } else {
+            currentCssWidth(activeTool)
+        }
+        overlay.strokeWidthPx = effectiveCssWidth * density
     }
 
     private fun currentCssWidth(tool: AnnotationTool): Float = when (tool) {
@@ -639,7 +721,7 @@ class AnnotationController(
                 StrokePoint(px, py, pt.p)
             }
             val segments = if (tool == AnnotationTool.PEN) {
-                splitByPressureThreshold(mapped)
+                splitByPressureThreshold(mapped, minPressure = minContactPressure)
             } else {
                 listOf(mapped)
             }.map { simplifyPoints(it) }.filter { it.isNotEmpty() }
@@ -826,10 +908,17 @@ class AnnotationController(
                 StrokePoint(vx, vy, pt.p)
             }
             val segments = if (!isEraser) {
-                splitByPressureThreshold(mapped)
+                splitByPressureThreshold(mapped, minPressure = minContactPressure)
             } else {
                 listOf(mapped)
             }.map { simplifyPoints(it, minDistanceCss = 1.0f) }.filter { it.isNotEmpty() }
+                .map { seg ->
+                    if (!isEraser && !pressureSensitive) {
+                        seg.map { it.copy(p = 0.5f) }
+                    } else {
+                        seg
+                    }
+                }
 
             if (segments.isEmpty()) {
                 overlayView.finishAndRefreshBuffer(immediate = true)
@@ -964,6 +1053,8 @@ class AnnotationController(
         private const val ANNOTATION_PREFS_NAME = "einkbro_annotation_prefs"
         private const val KEY_PEN_WIDTH_CSS = "pen_width_css"
         private const val KEY_HIGHLIGHTER_WIDTH_CSS = "highlighter_width_css"
+        private const val KEY_PRESSURE_SENSITIVE = "pressure_sensitive"
+        private const val KEY_MIN_CONTACT_PRESSURE = "min_contact_pressure"
         private val PEN_WIDTH_PRESETS_CSS = floatArrayOf(0.8f, 1.3f, 2.2f)
         private const val DEFAULT_PEN_WIDTH_CSS = 1.3f
         private const val DEFAULT_HIGHLIGHTER_WIDTH_CSS = 12f

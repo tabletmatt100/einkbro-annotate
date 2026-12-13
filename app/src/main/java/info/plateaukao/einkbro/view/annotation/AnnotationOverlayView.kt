@@ -38,6 +38,12 @@ class AnnotationOverlayView @JvmOverloads constructor(
             applyBooxPenStyle()
         }
 
+    var pressureSensitive: Boolean = true
+        set(value) {
+            field = value
+            applyBooxPenStyle()
+        }
+
     var strokeColorHex: String = "#000000"
 
     var deferBufferReset: Boolean = false
@@ -539,7 +545,11 @@ class AnnotationOverlayView @JvmOverloads constructor(
         try {
             val style = when (currentTool) {
                 AnnotationTool.HIGHLIGHTER -> TouchHelper.STROKE_STYLE_MARKER
-                AnnotationTool.PEN -> TouchHelper.STROKE_STYLE_FOUNTAIN
+                AnnotationTool.PEN -> if (pressureSensitive) {
+                    TouchHelper.STROKE_STYLE_FOUNTAIN
+                } else {
+                    TouchHelper.STROKE_STYLE_PENCIL
+                }
                 AnnotationTool.ERASER -> TouchHelper.STROKE_STYLE_PENCIL
             }
             helper.setStrokeStyle(style)

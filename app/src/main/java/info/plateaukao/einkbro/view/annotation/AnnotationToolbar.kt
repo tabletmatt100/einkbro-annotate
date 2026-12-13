@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.Icon
 import androidx.compose.material.Slider
 import androidx.compose.material.SliderDefaults
+import androidx.compose.material.Switch
+import androidx.compose.material.SwitchDefaults
 import androidx.compose.material.Text
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Undo
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DragIndicator
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
@@ -73,6 +76,8 @@ const val PEN_WIDTH_MIN_CSS = 0.4f
 const val PEN_WIDTH_MAX_CSS = 6.0f
 const val HIGHLIGHTER_WIDTH_MIN_CSS = 4.0f
 const val HIGHLIGHTER_WIDTH_MAX_CSS = 28.0f
+const val MIN_CONTACT_PRESSURE_MIN = 0.0f
+const val MIN_CONTACT_PRESSURE_MAX = 0.20f
 
 @Composable
 fun AnnotationToolbar(
@@ -81,6 +86,9 @@ fun AnnotationToolbar(
     highlighterWidthCss: Float = 12f,
     isWidthSliderOpen: Boolean = false,
     widthSliderTool: AnnotationTool = AnnotationTool.PEN,
+    isPressureSettingsOpen: Boolean = false,
+    pressureSensitive: Boolean = true,
+    minContactPressure: Float = DEFAULT_MIN_CONTACT_PRESSURE,
     canUndo: Boolean = false,
     isInkVisible: Boolean = true,
     onSelectTool: (AnnotationTool) -> Unit,
@@ -89,6 +97,10 @@ fun AnnotationToolbar(
     onCloseWidthSlider: () -> Unit = {},
     onPenWidthChange: (Float) -> Unit = {},
     onHighlighterWidthChange: (Float) -> Unit = {},
+    onTogglePressureSettings: () -> Unit = {},
+    onClosePressureSettings: () -> Unit = {},
+    onPressureSensitiveChange: (Boolean) -> Unit = {},
+    onMinContactPressureChange: (Float) -> Unit = {},
     onUndo: () -> Unit,
     onToggleInkVisibility: () -> Unit,
     onClearPage: () -> Unit,
@@ -119,6 +131,8 @@ fun AnnotationToolbar(
 
     val currentIsSliderOpen by rememberUpdatedState(isWidthSliderOpen)
     val currentOnCloseSlider by rememberUpdatedState(onCloseWidthSlider)
+    val currentIsPressureSettingsOpen by rememberUpdatedState(isPressureSettingsOpen)
+    val currentOnClosePressureSettings by rememberUpdatedState(onClosePressureSettings)
     val currentOnDragStateChanged by rememberUpdatedState(onDragStateChanged)
     val currentOnHideToolbar by rememberUpdatedState(onHideToolbar)
 
@@ -126,21 +140,22 @@ fun AnnotationToolbar(
     var toolbarLocalRect by remember { mutableStateOf<Rect?>(null) }
     var sliderWindowRect by remember { mutableStateOf<Rect?>(null) }
     var sliderLocalRect by remember { mutableStateOf<Rect?>(null) }
+    val isPopoverOpen = isWidthSliderOpen || isPressureSettingsOpen
 
     fun publishBounds() {
         val windowList = buildList {
             toolbarWindowRect?.let { add(it) }
-            if (isWidthSliderOpen) sliderWindowRect?.let { add(it) }
+            if (isPopoverOpen) sliderWindowRect?.let { add(it) }
         }
         val localList = buildList {
             toolbarLocalRect?.let { add(it) }
-            if (isWidthSliderOpen) sliderLocalRect?.let { add(it) }
+            if (isPopoverOpen) sliderLocalRect?.let { add(it) }
         }
         onInteractiveBoundsChanged(windowList, localList)
     }
 
-    LaunchedEffect(isWidthSliderOpen) {
-        if (!isWidthSliderOpen) {
+    LaunchedEffect(isPopoverOpen) {
+        if (!isPopoverOpen) {
             sliderWindowRect = null
             sliderLocalRect = null
             publishBounds()
@@ -258,6 +273,7 @@ fun AnnotationToolbar(
                         detectDragGestures(
                             onDragStart = {
                                 if (currentIsSliderOpen) currentOnCloseSlider()
+                                if (currentIsPressureSettingsOpen) currentOnClosePressureSettings()
                                 isDragging = true
                                 isOverTrash = false
                                 currentOnDragStateChanged(true)
@@ -334,6 +350,13 @@ fun AnnotationToolbar(
                 )
 
                 ToolbarIconButton(
+                    icon = Icons.Outlined.Settings,
+                    contentDescription = "Pressure settings",
+                    selected = isPressureSettingsOpen,
+                    onClick = onTogglePressureSettings,
+                )
+
+                ToolbarIconButton(
                     icon = Icons.Outlined.Tune,
                     contentDescription = "Configure passthrough sites",
                     onClick = onManagePassthroughSites,
@@ -401,6 +424,13 @@ fun AnnotationToolbar(
                 )
 
                 ToolbarIconButton(
+                    icon = Icons.Outlined.Settings,
+                    contentDescription = "Pressure settings",
+                    selected = isPressureSettingsOpen,
+                    onClick = onTogglePressureSettings,
+                )
+
+                ToolbarIconButton(
                     icon = Icons.Outlined.TouchApp,
                     contentDescription = "Enable site passthrough",
                     selected = false,
@@ -415,13 +445,8 @@ fun AnnotationToolbar(
             }
         }
 
-        // Stroke width slider popover (appears below or above the toolbar pill)
-        if (isWidthSliderOpen && !isDragging) {
-            val isHighlighter = widthSliderTool == AnnotationTool.HIGHLIGHTER
-            val currentWidth = if (isHighlighter) highlighterWidthCss else penWidthCss
-            val minWidth = if (isHighlighter) HIGHLIGHTER_WIDTH_MIN_CSS else PEN_WIDTH_MIN_CSS
-            val maxWidth = if (isHighlighter) HIGHLIGHTER_WIDTH_MAX_CSS else PEN_WIDTH_MAX_CSS
-
+        // Popover card (stroke width slider or pressure settings) below or above the toolbar pill
+        if (isPopoverOpen && !isDragging) {
             val toolbarTopY = topMarginPx + offsetY
             val toolbarBottomY = toolbarTopY + toolbarSize.height
             val showAbove = containerSize.height > 0 &&
@@ -444,41 +469,59 @@ fun AnnotationToolbar(
                 offsetX
             }
 
-            StrokeWidthSliderCard(
-                widthCss = currentWidth,
-                minWidthCss = minWidth,
-                maxWidthCss = maxWidth,
-                isHighlighter = isHighlighter,
-                onWidthChange = { newWidth ->
-                    if (isHighlighter) {
-                        onHighlighterWidthChange(newWidth)
-                    } else {
-                        onPenWidthChange(newWidth)
-                    }
-                },
-                onClose = onCloseWidthSlider,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .offset { IntOffset(sliderOffsetX.roundToInt(), sliderY.roundToInt()) }
-                    .onSizeChanged { sliderSize = it }
-                    .onGloballyPositioned { coords ->
-                        val wb = coords.boundsInWindow()
-                        val lb = coords.boundsInRoot()
-                        sliderWindowRect = Rect(
-                            wb.left.toInt(),
-                            wb.top.toInt(),
-                            wb.right.toInt(),
-                            wb.bottom.toInt(),
-                        )
-                        sliderLocalRect = Rect(
-                            lb.left.toInt(),
-                            lb.top.toInt(),
-                            lb.right.toInt(),
-                            lb.bottom.toInt(),
-                        )
-                        publishBounds()
+            val popoverModifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset { IntOffset(sliderOffsetX.roundToInt(), sliderY.roundToInt()) }
+                .onSizeChanged { sliderSize = it }
+                .onGloballyPositioned { coords ->
+                    val wb = coords.boundsInWindow()
+                    val lb = coords.boundsInRoot()
+                    sliderWindowRect = Rect(
+                        wb.left.toInt(),
+                        wb.top.toInt(),
+                        wb.right.toInt(),
+                        wb.bottom.toInt(),
+                    )
+                    sliderLocalRect = Rect(
+                        lb.left.toInt(),
+                        lb.top.toInt(),
+                        lb.right.toInt(),
+                        lb.bottom.toInt(),
+                    )
+                    publishBounds()
+                }
+
+            if (isPressureSettingsOpen) {
+                PressureSettingsCard(
+                    pressureSensitive = pressureSensitive,
+                    minContactPressure = minContactPressure,
+                    onPressureSensitiveChange = onPressureSensitiveChange,
+                    onMinContactPressureChange = onMinContactPressureChange,
+                    onClose = onClosePressureSettings,
+                    modifier = popoverModifier,
+                )
+            } else if (isWidthSliderOpen) {
+                val isHighlighter = widthSliderTool == AnnotationTool.HIGHLIGHTER
+                val currentWidth = if (isHighlighter) highlighterWidthCss else penWidthCss
+                val minWidth = if (isHighlighter) HIGHLIGHTER_WIDTH_MIN_CSS else PEN_WIDTH_MIN_CSS
+                val maxWidth = if (isHighlighter) HIGHLIGHTER_WIDTH_MAX_CSS else PEN_WIDTH_MAX_CSS
+
+                StrokeWidthSliderCard(
+                    widthCss = currentWidth,
+                    minWidthCss = minWidth,
+                    maxWidthCss = maxWidth,
+                    isHighlighter = isHighlighter,
+                    onWidthChange = { newWidth ->
+                        if (isHighlighter) {
+                            onHighlighterWidthChange(newWidth)
+                        } else {
+                            onPenWidthChange(newWidth)
+                        }
                     },
-            )
+                    onClose = onCloseWidthSlider,
+                    modifier = popoverModifier,
+                )
+            }
         }
     }
 }
@@ -570,6 +613,117 @@ private fun StrokeWidthSliderCard(
                 modifier = Modifier.size(16.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun PressureSettingsCard(
+    pressureSensitive: Boolean,
+    minContactPressure: Float,
+    onPressureSensitiveChange: (Boolean) -> Unit,
+    onMinContactPressureChange: (Float) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cardShape = RoundedCornerShape(18.dp)
+    val cutoffPct = (minContactPressure.coerceIn(MIN_CONTACT_PRESSURE_MIN, MIN_CONTACT_PRESSURE_MAX) * 100f)
+        .roundToInt()
+
+    Column(
+        modifier = modifier
+            .width(264.dp)
+            .clip(cardShape)
+            .background(ToolbarSurface)
+            .border(1.dp, ToolbarBorder, cardShape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Pressure",
+                fontSize = 13.sp,
+                color = ToolbarInk,
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Close pressure settings",
+                    tint = ToolbarMutedInk,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Pressure sensitivity",
+                fontSize = 12.sp,
+                color = ToolbarInk,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = pressureSensitive,
+                onCheckedChange = onPressureSensitiveChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = ToolbarInk,
+                    checkedTrackColor = Color(0xFFBDBDBD),
+                    uncheckedThumbColor = Color(0xFF777777),
+                    uncheckedTrackColor = ToolbarBorder,
+                ),
+            )
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Lift cutoff",
+                fontSize = 12.sp,
+                color = ToolbarInk,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "$cutoffPct%",
+                fontSize = 12.sp,
+                color = ToolbarMutedInk,
+            )
+        }
+
+        Slider(
+            value = minContactPressure.coerceIn(MIN_CONTACT_PRESSURE_MIN, MIN_CONTACT_PRESSURE_MAX),
+            onValueChange = { raw ->
+                val stepped = (raw * 100f).roundToInt() / 100f
+                onMinContactPressureChange(
+                    stepped.coerceIn(MIN_CONTACT_PRESSURE_MIN, MIN_CONTACT_PRESSURE_MAX)
+                )
+            },
+            valueRange = MIN_CONTACT_PRESSURE_MIN..MIN_CONTACT_PRESSURE_MAX,
+            colors = SliderDefaults.colors(
+                thumbColor = ToolbarInk,
+                activeTrackColor = ToolbarInk,
+                inactiveTrackColor = ToolbarBorder,
+            ),
+        )
+
+        Text(
+            text = "Higher cutoff removes stray lines between letters",
+            fontSize = 11.sp,
+            color = ToolbarMutedInk,
+        )
     }
 }
 
