@@ -993,7 +993,6 @@ class AnnotationController(
         rawPoints: List<StrokePoint>,
         isEraser: Boolean,
     ) {
-        val rawBounds = computeRawBoundsPx(rawPoints, webView)
         queryViewportMetrics(webView) { metrics, _ ->
             val mapped = rawPoints.map { pt ->
                 val (vx, vy) = screenToViewport(pt.x, pt.y, metrics)
@@ -1006,7 +1005,7 @@ class AnnotationController(
             }
 
             if (segments.isEmpty()) {
-                overlayView.refreshStrokeRegion(webView, rawBounds, forceFullReset = false)
+                overlayView.scheduleImmediateBufferFlush(0L)
                 return@queryViewportMetrics
             }
 
@@ -1019,11 +1018,11 @@ class AnnotationController(
 
             webView.evaluateJavascript(replayCall) { result ->
                 if (result == "true") {
-                    schedulePassthroughBufferReset(webView, rawBounds, forceFullReset = isEraser)
+                    schedulePassthroughBufferReset()
                 } else {
                     webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false) {
                         webView.evaluateJavascript(fallbackCall) {
-                            schedulePassthroughBufferReset(webView, rawBounds, forceFullReset = isEraser)
+                            schedulePassthroughBufferReset()
                         }
                     }
                 }
@@ -1031,38 +1030,8 @@ class AnnotationController(
         }
     }
 
-    private fun computeRawBoundsPx(rawPoints: List<StrokePoint>, targetView: View): Rect? {
-        if (rawPoints.isEmpty() || targetView.width <= 0 || targetView.height <= 0) return null
-        var minX = Float.POSITIVE_INFINITY
-        var minY = Float.POSITIVE_INFINITY
-        var maxX = Float.NEGATIVE_INFINITY
-        var maxY = Float.NEGATIVE_INFINITY
-        for (pt in rawPoints) {
-            if (!pt.x.isFinite() || !pt.y.isFinite()) continue
-            if (pt.x < minX) minX = pt.x
-            if (pt.y < minY) minY = pt.y
-            if (pt.x > maxX) maxX = pt.x
-            if (pt.y > maxY) maxY = pt.y
-        }
-        if (!minX.isFinite() || !minY.isFinite()) return null
-        val density = activity.resources.displayMetrics.density.coerceAtLeast(1f)
-        val pad = (20f * density).toInt()
-        val left = (minX.toInt() - pad).coerceIn(0, targetView.width)
-        val top = (minY.toInt() - pad).coerceIn(0, targetView.height)
-        val right = (maxX.toInt() + pad).coerceIn(left, targetView.width)
-        val bottom = (maxY.toInt() + pad).coerceIn(top, targetView.height)
-        return if (right > left && bottom > top) Rect(left, top, right, bottom) else null
-    }
-
-    private fun schedulePassthroughBufferReset(
-        webView: EBWebView,
-        rawBounds: Rect?,
-        forceFullReset: Boolean,
-    ) {
-        overlayView.postDelayed(
-            { overlayView.refreshStrokeRegion(webView, rawBounds, forceFullReset = forceFullReset) },
-            PASSTHROUGH_BUFFER_RESET_DELAY_MS,
-        )
+    private fun schedulePassthroughBufferReset() {
+        overlayView.scheduleImmediateBufferFlush(PASSTHROUGH_BUFFER_RESET_DELAY_MS)
     }
 
     private fun encodePassthroughPoints(points: List<StrokePoint>): String = buildString {
@@ -1161,7 +1130,7 @@ class AnnotationController(
     companion object {
         private const val OVERLAY_ASSET_FILE = "annotation_overlay.js"
         private const val PASSTHROUGH_ASSET_FILE = "annotation_passthrough.js"
-        private const val PASSTHROUGH_BUFFER_RESET_DELAY_MS = 40L
+        private const val PASSTHROUGH_BUFFER_RESET_DELAY_MS = 25L
         private const val ANNOTATION_PREFS_NAME = "einkbro_annotation_prefs"
         private const val KEY_PEN_WIDTH_CSS = "pen_width_css"
         private const val KEY_HIGHLIGHTER_WIDTH_CSS = "highlighter_width_css"
