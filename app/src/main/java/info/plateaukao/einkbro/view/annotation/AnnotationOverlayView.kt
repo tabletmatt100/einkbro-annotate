@@ -3,6 +3,7 @@ package info.plateaukao.einkbro.view.annotation
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -68,6 +69,23 @@ class AnnotationOverlayView @JvmOverloads constructor(
 
     private val excludeWindowRects = mutableListOf<Rect>()
 
+    // Live dashed trail while erasing with stylus side button / eraser.
+    private val eraseTrailLock = Any()
+    private val eraseTrailPath = Path()
+    private var hasEraseTrailStart: Boolean = false
+    private var lastEraseTrailX: Float = 0f
+    private var lastEraseTrailY: Float = 0f
+    private var lastEraseTrailDrawTs: Long = 0L
+    private val eraseTrailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        color = Color.rgb(68, 68, 68)
+        strokeWidth = 2.0f * density
+        pathEffect = DashPathEffect(floatArrayOf(5f * density, 6f * density), 0f)
+    }
+
     // Non-Boox live preview drawing state.
     private val previewPath = Path()
     private val previewPoints = mutableListOf<StrokePoint>()
@@ -115,6 +133,7 @@ class AnnotationOverlayView @JvmOverloads constructor(
         override fun onBeginRawDrawing(b: Boolean, touchPoint: TouchPoint?) {
             isRawStrokeActive = true
             removeCallbacks(idleBufferFlushRunnable)
+            clearEraseTrail()
             post { onRawStrokeStarted?.invoke() }
         }
 
@@ -153,16 +172,21 @@ class AnnotationOverlayView @JvmOverloads constructor(
         override fun onBeginRawErasing(b: Boolean, touchPoint: TouchPoint?) {
             isRawStrokeActive = true
             removeCallbacks(idleBufferFlushRunnable)
+            beginEraseTrail(touchPoint)
         }
 
         override fun onEndRawErasing(b: Boolean, touchPoint: TouchPoint?) {
             isRawStrokeActive = false
+            clearEraseTrail()
         }
 
-        override fun onRawErasingTouchPointMoveReceived(touchPoint: TouchPoint?) = Unit
+        override fun onRawErasingTouchPointMoveReceived(touchPoint: TouchPoint?) {
+            appendEraseTrail(touchPoint)
+        }
 
         override fun onRawErasingTouchPointListReceived(touchPointList: TouchPointList?) {
             isRawStrokeActive = false
+            clearEraseTrail()
             val rawPoints = touchPointList?.points?.map { pt ->
                 StrokePoint(pt.x, pt.y, pt.pressure)
             }.orEmpty()
@@ -211,6 +235,7 @@ class AnnotationOverlayView @JvmOverloads constructor(
         hoverSideBtnTouchedScreen = false
         previewPath.reset()
         previewPoints.clear()
+        clearEraseTrail()
         closeBooxRawDrawing()
         clearSurfaceCanvas()
     }
@@ -219,6 +244,7 @@ class AnnotationOverlayView @JvmOverloads constructor(
         if (!BooxCompat.isBooxDevice) return
         isRawDrawingPaused = true
         isRawStrokeActive = false
+        clearEraseTrail()
         try {
             touchHelper?.setRawDrawingEnabled(false)
             touchHelper?.setRawDrawingRenderEnabled(false)
@@ -456,20 +482,25 @@ class AnnotationOverlayView @JvmOverloads constructor(
     }
 
     private fun configurePreviewPaint() {
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
         if (isFallbackErasing) {
-            previewPaint.color = Color.argb(120, 120, 120, 120)
-            previewPaint.strokeWidth = 20f
+            previewPaint.color = Color.rgb(68, 68, 68)
+            previewPaint.alpha = 255
+            previewPaint.strokeWidth = 2.0f * density
             previewPaint.strokeCap = Paint.Cap.ROUND
+            previewPaint.pathEffect = DashPathEffect(floatArrayOf(5f * density, 6f * density), 0f)
         } else if (currentTool == AnnotationTool.HIGHLIGHTER) {
             previewPaint.color = parseColorOrDefault(strokeColorHex, Color.GRAY)
             previewPaint.alpha = 82
             previewPaint.strokeWidth = strokeWidthPx.coerceAtLeast(14f)
             previewPaint.strokeCap = Paint.Cap.BUTT
+            previewPaint.pathEffect = null
         } else {
             previewPaint.color = parseColorOrDefault(strokeColorHex, Color.BLACK)
             previewPaint.alpha = 255
             previewPaint.strokeWidth = strokeWidthPx
             previewPaint.strokeCap = Paint.Cap.ROUND
+            previewPaint.pathEffect = null
         }
     }
 
@@ -574,6 +605,88 @@ class AnnotationOverlayView @JvmOverloads constructor(
         }
     }
 
+    private fun beginEraseTrail(touchPoint: TouchPoint?) {
+        synchronized(eraseTrailLock) {
+            eraseTrailPath.reset()
+            hasEraseTrailStart = false
+            lastEraseTrailDrawTs = 0L
+            if (touchPoint != null) {
+                eraseTrailPath.moveTo(touchPoint.x, touchPoint.y)
+                lastEraseTrailX = touchPoint.x
+                lastEraseTrailY = touchPoint.y
+                hasEraseTrailStart = true
+            }
+        }
+    }
+
+    private fun appendEraseTrail(touchPoint: TouchPoint?) {
+        if (touchPoint == null) return
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val minStepSq = (3f * density) * (3f * density)
+        val now = SystemClock.uptimeMillis()
+        var shouldDraw = false
+        synchronized(eraseTrailLock) {
+            if (!hasEraseTrailStart) {
+                eraseTrailPath.reset()
+                eraseTrailPath.moveTo(touchPoint.x, touchPoint.y)
+                lastEraseTrailX = touchPoint.x
+                lastEraseTrailY = touchPoint.y
+                hasEraseTrailStart = true
+                return
+            }
+            val dx = touchPoint.x - lastEraseTrailX
+            val dy = touchPoint.y - lastEraseTrailY
+            if (dx * dx + dy * dy < minStepSq) return
+            eraseTrailPath.lineTo(touchPoint.x, touchPoint.y)
+            lastEraseTrailX = touchPoint.x
+            lastEraseTrailY = touchPoint.y
+            if (now - lastEraseTrailDrawTs >= ERASE_TRAIL_MIN_DRAW_INTERVAL_MS) {
+                lastEraseTrailDrawTs = now
+                shouldDraw = true
+            }
+        }
+        if (shouldDraw) {
+            drawEraseTrailOnSurface()
+        }
+    }
+
+    private fun drawEraseTrailOnSurface() {
+        if (!isSurfaceReady) return
+        val canvas = try {
+            holder.lockCanvas()
+        } catch (_: Throwable) {
+            null
+        } ?: return
+
+        try {
+            canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+            synchronized(eraseTrailLock) {
+                if (hasEraseTrailStart) {
+                    canvas.drawPath(eraseTrailPath, eraseTrailPaint)
+                }
+            }
+        } finally {
+            try {
+                holder.unlockCanvasAndPost(canvas)
+            } catch (_: Throwable) {
+                // Surface may have been destroyed concurrently.
+            }
+        }
+    }
+
+    private fun clearEraseTrail() {
+        var hadTrail = false
+        synchronized(eraseTrailLock) {
+            hadTrail = hasEraseTrailStart
+            eraseTrailPath.reset()
+            hasEraseTrailStart = false
+            lastEraseTrailDrawTs = 0L
+        }
+        if (hadTrail) {
+            clearSurfaceCanvas()
+        }
+    }
+
     private fun clearSurfaceCanvas() {
         if (!isSurfaceReady) return
         val canvas = try {
@@ -604,5 +717,6 @@ class AnnotationOverlayView @JvmOverloads constructor(
         private const val FINGER_SCROLL_RESUME_DELAY_MS = 650L
         private const val IDLE_BUFFER_FLUSH_DELAY_MS = 1500L
         private const val SIDE_BUTTON_ERASE_WINDOW_MS = 350L
+        private const val ERASE_TRAIL_MIN_DRAW_INTERVAL_MS = 20L
     }
 }
