@@ -38,12 +38,6 @@ class AnnotationOverlayView @JvmOverloads constructor(
             applyBooxPenStyle()
         }
 
-    var pressureSensitive: Boolean = true
-        set(value) {
-            field = value
-            applyBooxPenStyle()
-        }
-
     var strokeColorHex: String = "#000000"
 
     var deferBufferReset: Boolean = false
@@ -96,13 +90,6 @@ class AnnotationOverlayView @JvmOverloads constructor(
         }
     }
 
-    private val immediateBufferFlushRunnable = Runnable {
-        if (isSessionActive && !isRawDrawingPaused && !isRawStrokeActive) {
-            removeCallbacks(idleBufferFlushRunnable)
-            resetBooxRenderBuffer()
-        }
-    }
-
     private val surfaceCallback = object : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
             isSurfaceReady = true
@@ -128,7 +115,6 @@ class AnnotationOverlayView @JvmOverloads constructor(
         override fun onBeginRawDrawing(b: Boolean, touchPoint: TouchPoint?) {
             isRawStrokeActive = true
             removeCallbacks(idleBufferFlushRunnable)
-            removeCallbacks(immediateBufferFlushRunnable)
             post { onRawStrokeStarted?.invoke() }
         }
 
@@ -141,7 +127,7 @@ class AnnotationOverlayView @JvmOverloads constructor(
         override fun onRawDrawingTouchPointListReceived(touchPointList: TouchPointList?) {
             isRawStrokeActive = false
             val rawPoints = touchPointList?.points?.map { pt ->
-                StrokePoint(pt.x, pt.y, BooxCompat.normalizeRawPressure(pt.pressure))
+                StrokePoint(pt.x, pt.y, pt.pressure)
             }.orEmpty()
             if (rawPoints.isEmpty()) return
 
@@ -167,7 +153,6 @@ class AnnotationOverlayView @JvmOverloads constructor(
         override fun onBeginRawErasing(b: Boolean, touchPoint: TouchPoint?) {
             isRawStrokeActive = true
             removeCallbacks(idleBufferFlushRunnable)
-            removeCallbacks(immediateBufferFlushRunnable)
         }
 
         override fun onEndRawErasing(b: Boolean, touchPoint: TouchPoint?) {
@@ -179,7 +164,7 @@ class AnnotationOverlayView @JvmOverloads constructor(
         override fun onRawErasingTouchPointListReceived(touchPointList: TouchPointList?) {
             isRawStrokeActive = false
             val rawPoints = touchPointList?.points?.map { pt ->
-                StrokePoint(pt.x, pt.y, BooxCompat.normalizeRawPressure(pt.pressure))
+                StrokePoint(pt.x, pt.y, pt.pressure)
             }.orEmpty()
             if (rawPoints.isEmpty()) return
 
@@ -219,7 +204,6 @@ class AnnotationOverlayView @JvmOverloads constructor(
     fun stopAnnotationSession() {
         removeCallbacks(resumeAfterScrollRunnable)
         removeCallbacks(idleBufferFlushRunnable)
-        removeCallbacks(immediateBufferFlushRunnable)
         isSessionActive = false
         isRawDrawingPaused = false
         isRawStrokeActive = false
@@ -235,7 +219,6 @@ class AnnotationOverlayView @JvmOverloads constructor(
         if (!BooxCompat.isBooxDevice) return
         isRawDrawingPaused = true
         isRawStrokeActive = false
-        removeCallbacks(immediateBufferFlushRunnable)
         try {
             touchHelper?.setRawDrawingEnabled(false)
             touchHelper?.setRawDrawingRenderEnabled(false)
@@ -258,36 +241,11 @@ class AnnotationOverlayView @JvmOverloads constructor(
     fun finishAndRefreshBuffer(immediate: Boolean = false) {
         if (immediate) {
             removeCallbacks(idleBufferFlushRunnable)
-            removeCallbacks(immediateBufferFlushRunnable)
             if (!isRawStrokeActive) {
                 resetBooxRenderBuffer()
             }
         } else {
             scheduleIdleBufferFlush()
-        }
-    }
-
-    fun scheduleImmediateBufferFlush(delayMs: Long) {
-        removeCallbacks(immediateBufferFlushRunnable)
-        removeCallbacks(idleBufferFlushRunnable)
-        if (delayMs <= 0L) {
-            immediateBufferFlushRunnable.run()
-        } else {
-            postDelayed(immediateBufferFlushRunnable, delayMs)
-        }
-    }
-
-    fun refreshStrokeRegion(
-        targetView: android.view.View,
-        rawBounds: Rect?,
-        forceFullReset: Boolean = false,
-    ) {
-        if (!isSessionActive || isRawDrawingPaused || isRawStrokeActive) return
-        removeCallbacks(idleBufferFlushRunnable)
-        removeCallbacks(immediateBufferFlushRunnable)
-        resetBooxRenderBuffer()
-        if (!forceFullReset && rawBounds != null) {
-            BooxCompat.refreshScreenRegion(targetView, rawBounds)
         }
     }
 
@@ -595,12 +553,7 @@ class AnnotationOverlayView @JvmOverloads constructor(
         try {
             val style = when (currentTool) {
                 AnnotationTool.HIGHLIGHTER -> TouchHelper.STROKE_STYLE_MARKER
-                AnnotationTool.PEN -> if (pressureSensitive) {
-                    TouchHelper.STROKE_STYLE_FOUNTAIN
-                } else {
-                    TouchHelper.STROKE_STYLE_PENCIL
-                }
-                AnnotationTool.ERASER -> TouchHelper.STROKE_STYLE_PENCIL
+                AnnotationTool.PEN, AnnotationTool.ERASER -> TouchHelper.STROKE_STYLE_PENCIL
             }
             helper.setStrokeStyle(style)
             helper.setStrokeWidth(strokeWidthPx)

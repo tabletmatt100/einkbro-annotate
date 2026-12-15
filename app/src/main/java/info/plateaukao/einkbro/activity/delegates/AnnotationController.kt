@@ -33,35 +33,12 @@ import info.plateaukao.einkbro.view.EBWebView
 import info.plateaukao.einkbro.view.annotation.AnnotationOverlayView
 import info.plateaukao.einkbro.view.annotation.AnnotationToolbar
 import info.plateaukao.einkbro.view.annotation.AnnotationToolbarHost
-import info.plateaukao.einkbro.view.annotation.DEFAULT_END_TAPER
-import info.plateaukao.einkbro.view.annotation.DEFAULT_LEAD_IN_TRIM_RATIO
-import info.plateaukao.einkbro.view.annotation.DEFAULT_MIN_CONTACT_PRESSURE
-import info.plateaukao.einkbro.view.annotation.DEFAULT_PRESSURE_SENSITIVITY
-import info.plateaukao.einkbro.view.annotation.DEFAULT_SMOOTHING
-import info.plateaukao.einkbro.view.annotation.DEFAULT_TAIL_TRIM_RATIO
-import info.plateaukao.einkbro.view.annotation.DEFAULT_VELOCITY_THINNING
-import info.plateaukao.einkbro.view.annotation.END_TAPER_MAX
-import info.plateaukao.einkbro.view.annotation.END_TAPER_MIN
 import info.plateaukao.einkbro.view.annotation.HIGHLIGHTER_WIDTH_MAX_CSS
 import info.plateaukao.einkbro.view.annotation.HIGHLIGHTER_WIDTH_MIN_CSS
-import info.plateaukao.einkbro.view.annotation.HandwritingSettings
-import info.plateaukao.einkbro.view.annotation.LEAD_IN_TRIM_MAX
-import info.plateaukao.einkbro.view.annotation.LEAD_IN_TRIM_MIN
-import info.plateaukao.einkbro.view.annotation.MIN_CONTACT_PRESSURE_MAX
-import info.plateaukao.einkbro.view.annotation.MIN_CONTACT_PRESSURE_MIN
 import info.plateaukao.einkbro.view.annotation.PEN_WIDTH_MAX_CSS
 import info.plateaukao.einkbro.view.annotation.PEN_WIDTH_MIN_CSS
-import info.plateaukao.einkbro.view.annotation.PRESSURE_SENSITIVITY_MAX
-import info.plateaukao.einkbro.view.annotation.PRESSURE_SENSITIVITY_MIN
-import info.plateaukao.einkbro.view.annotation.SMOOTHING_MAX
-import info.plateaukao.einkbro.view.annotation.SMOOTHING_MIN
-import info.plateaukao.einkbro.view.annotation.TAIL_TRIM_RATIO_MAX
-import info.plateaukao.einkbro.view.annotation.TAIL_TRIM_RATIO_MIN
-import info.plateaukao.einkbro.view.annotation.VELOCITY_THINNING_MAX
-import info.plateaukao.einkbro.view.annotation.VELOCITY_THINNING_MIN
 import info.plateaukao.einkbro.view.annotation.ViewportMetrics
 import info.plateaukao.einkbro.view.annotation.findErasedStrokeIds
-import info.plateaukao.einkbro.view.annotation.processPenStroke
 import info.plateaukao.einkbro.view.annotation.screenToPage
 import info.plateaukao.einkbro.view.annotation.screenToViewport
 import info.plateaukao.einkbro.view.annotation.simplifyPoints
@@ -99,29 +76,6 @@ class AnnotationController(
     )
     private var isWidthSliderOpen by mutableStateOf(false)
     private var widthSliderTool by mutableStateOf(AnnotationTool.PEN)
-    private var isPressureSettingsOpen by mutableStateOf(false)
-    private var isCompareOpen by mutableStateOf(false)
-    private var handwritingSettings by mutableStateOf(
-        HandwritingSettings(
-            pressureSensitivity = annotationPrefs.getFloat(
-                KEY_PRESSURE_SENSITIVITY,
-                if (annotationPrefs.getBoolean(KEY_PRESSURE_SENSITIVE, true)) DEFAULT_PRESSURE_SENSITIVITY else 0f,
-            ).coerceIn(PRESSURE_SENSITIVITY_MIN, PRESSURE_SENSITIVITY_MAX),
-            minContactPressure = annotationPrefs.getFloat(KEY_MIN_CONTACT_PRESSURE, DEFAULT_MIN_CONTACT_PRESSURE)
-                .coerceIn(MIN_CONTACT_PRESSURE_MIN, MIN_CONTACT_PRESSURE_MAX),
-            tailTrimRatio = annotationPrefs.getFloat(KEY_TAIL_TRIM_RATIO, DEFAULT_TAIL_TRIM_RATIO)
-                .coerceIn(TAIL_TRIM_RATIO_MIN, TAIL_TRIM_RATIO_MAX),
-            leadInTrimRatio = annotationPrefs.getFloat(KEY_LEAD_IN_TRIM_RATIO, DEFAULT_LEAD_IN_TRIM_RATIO)
-                .coerceIn(LEAD_IN_TRIM_MIN, LEAD_IN_TRIM_MAX),
-            smoothing = annotationPrefs.getFloat(KEY_SMOOTHING, DEFAULT_SMOOTHING)
-                .coerceIn(SMOOTHING_MIN, SMOOTHING_MAX),
-            velocityThinning = annotationPrefs.getFloat(KEY_VELOCITY_THINNING, DEFAULT_VELOCITY_THINNING)
-                .coerceIn(VELOCITY_THINNING_MIN, VELOCITY_THINNING_MAX),
-            endTaper = annotationPrefs.getFloat(KEY_END_TAPER, DEFAULT_END_TAPER)
-                .coerceIn(END_TAPER_MIN, END_TAPER_MAX),
-        )
-    )
-    private var compareOldSettings by mutableStateOf(HandwritingSettings())
     private var passthroughHostWidthCss: Float? = null
     private var isInkVisible by mutableStateOf(true)
     private var canUndo by mutableStateOf(false)
@@ -201,9 +155,6 @@ class AnnotationController(
             if (isWidthSliderOpen) {
                 isWidthSliderOpen = false
             }
-            if (isPressureSettingsOpen) {
-                isPressureSettingsOpen = false
-            }
         }
         overlay.onRawStrokeFinished = { rawPoints, tool, colorHex, widthPx ->
             handleRawStrokeFinished(rawPoints, tool, colorHex, widthPx)
@@ -241,8 +192,6 @@ class AnnotationController(
         isPassthroughMode = false
         wasAutoPassthrough = false
         passthroughHostWidthCss = null
-        isCompareOpen = false
-        toolbarHost.isFullScreenModalOpen = false
 
         updateToolbarVisibility(false)
         overlayView.deferBufferReset = false
@@ -496,9 +445,6 @@ class AnnotationController(
         isToolbarVisible = visible
         if (!visible) {
             isWidthSliderOpen = false
-            isPressureSettingsOpen = false
-            isCompareOpen = false
-            toolbarHost.isFullScreenModalOpen = false
             toolbarHost.isDraggingToolbar = false
             toolbarHost.activeLocalRects = emptyList()
             toolbarHost.visibility = View.GONE
@@ -523,64 +469,6 @@ class AnnotationController(
         highlighterWidthCss = clamped
         annotationPrefs.edit().putFloat(KEY_HIGHLIGHTER_WIDTH_CSS, clamped).apply()
         syncOverlayStyle()
-    }
-
-    private fun updateHandwritingSettings(newSettings: HandwritingSettings) {
-        val clamped = HandwritingSettings(
-            pressureSensitivity = newSettings.pressureSensitivity.coerceIn(
-                PRESSURE_SENSITIVITY_MIN,
-                PRESSURE_SENSITIVITY_MAX,
-            ),
-            minContactPressure = newSettings.minContactPressure.coerceIn(
-                MIN_CONTACT_PRESSURE_MIN,
-                MIN_CONTACT_PRESSURE_MAX,
-            ),
-            tailTrimRatio = newSettings.tailTrimRatio.coerceIn(
-                TAIL_TRIM_RATIO_MIN,
-                TAIL_TRIM_RATIO_MAX,
-            ),
-            leadInTrimRatio = newSettings.leadInTrimRatio.coerceIn(
-                LEAD_IN_TRIM_MIN,
-                LEAD_IN_TRIM_MAX,
-            ),
-            smoothing = newSettings.smoothing.coerceIn(SMOOTHING_MIN, SMOOTHING_MAX),
-            velocityThinning = newSettings.velocityThinning.coerceIn(
-                VELOCITY_THINNING_MIN,
-                VELOCITY_THINNING_MAX,
-            ),
-            endTaper = newSettings.endTaper.coerceIn(END_TAPER_MIN, END_TAPER_MAX),
-        )
-        handwritingSettings = clamped
-        annotationPrefs.edit()
-            .putFloat(KEY_PRESSURE_SENSITIVITY, clamped.pressureSensitivity)
-            .putBoolean(KEY_PRESSURE_SENSITIVE, clamped.pressureSensitivity > 0f)
-            .putFloat(KEY_MIN_CONTACT_PRESSURE, clamped.minContactPressure)
-            .putFloat(KEY_TAIL_TRIM_RATIO, clamped.tailTrimRatio)
-            .putFloat(KEY_LEAD_IN_TRIM_RATIO, clamped.leadInTrimRatio)
-            .putFloat(KEY_SMOOTHING, clamped.smoothing)
-            .putFloat(KEY_VELOCITY_THINNING, clamped.velocityThinning)
-            .putFloat(KEY_END_TAPER, clamped.endTaper)
-            .apply()
-        syncOverlayStyle()
-    }
-
-    private fun openComparePlayground() {
-        compareOldSettings = handwritingSettings
-        isWidthSliderOpen = false
-        isPressureSettingsOpen = false
-        isCompareOpen = true
-        toolbarHost.isFullScreenModalOpen = true
-        overlayView.pauseRawDrawing()
-        overlayView.visibility = View.GONE
-    }
-
-    private fun closeComparePlayground() {
-        isCompareOpen = false
-        toolbarHost.isFullScreenModalOpen = false
-        if (isAnnotating) {
-            overlayView.visibility = View.VISIBLE
-            overlayView.resumeRawDrawing()
-        }
     }
 
     private fun syncPassthroughHostStyle(webView: EBWebView) {
@@ -620,10 +508,6 @@ class AnnotationController(
                 highlighterWidthCss = highlighterWidthCss,
                 isWidthSliderOpen = isWidthSliderOpen,
                 widthSliderTool = widthSliderTool,
-                isPressureSettingsOpen = isPressureSettingsOpen,
-                handwritingSettings = handwritingSettings,
-                isCompareOpen = isCompareOpen,
-                compareOldSettings = compareOldSettings,
                 canUndo = canUndo,
                 isInkVisible = isInkVisible,
                 onSelectTool = { tool ->
@@ -637,7 +521,6 @@ class AnnotationController(
                     cyclePenWidthPreset()
                 },
                 onOpenWidthSlider = { tool ->
-                    isPressureSettingsOpen = false
                     if (isWidthSliderOpen && widthSliderTool == tool) {
                         isWidthSliderOpen = false
                     } else {
@@ -653,25 +536,6 @@ class AnnotationController(
                 },
                 onHighlighterWidthChange = { newWidth ->
                     updateHighlighterWidth(newWidth)
-                },
-                onTogglePressureSettings = {
-                    isWidthSliderOpen = false
-                    isPressureSettingsOpen = !isPressureSettingsOpen
-                },
-                onClosePressureSettings = {
-                    isPressureSettingsOpen = false
-                },
-                onHandwritingSettingsChange = { updated ->
-                    updateHandwritingSettings(updated)
-                },
-                onOpenCompare = {
-                    openComparePlayground()
-                },
-                onRevertCompare = {
-                    updateHandwritingSettings(compareOldSettings)
-                },
-                onCloseCompare = {
-                    closeComparePlayground()
                 },
                 onUndo = { undoLastStroke() },
                 onToggleInkVisibility = { toggleInkVisibility() },
@@ -705,7 +569,6 @@ class AnnotationController(
         val density = activity.resources.displayMetrics.density.coerceAtLeast(1f)
         val overlay = overlayView
         overlay.currentTool = activeTool
-        overlay.pressureSensitive = handwritingSettings.pressureSensitivity > 0f
         overlay.strokeColorHex = currentColorHex(activeTool)
         val effectiveCssWidth = if (isPassthroughMode && activeTool == AnnotationTool.PEN) {
             passthroughHostWidthCss ?: currentCssWidth(activeTool)
@@ -811,60 +674,51 @@ class AnnotationController(
                 val (px, py) = screenToPage(pt.x, pt.y, metrics)
                 StrokePoint(px, py, pt.p)
             }
-            val segments = if (tool == AnnotationTool.PEN) {
-                processPenStroke(mapped, handwritingSettings)
-            } else {
-                listOf(simplifyPoints(mapped)).filter { it.isNotEmpty() }
-            }
-            if (segments.isEmpty()) {
-                overlayView.finishAndRefreshBuffer(immediate = true)
-                return@queryViewportMetrics
-            }
+            val simplified = simplifyPoints(mapped)
+            if (simplified.isEmpty()) return@queryViewportMetrics
+
+            val stroke = AnnotationStroke(
+                id = UUID.randomUUID().toString(),
+                tool = tool.wireName,
+                color = colorHex,
+                width = cssWidth,
+                points = simplified,
+            )
 
             currentUrl = targetUrl
-            for (simplified in segments) {
-                val stroke = AnnotationStroke(
-                    id = UUID.randomUUID().toString(),
-                    tool = tool.wireName,
-                    color = colorHex,
-                    width = cssWidth,
-                    points = simplified,
-                )
+            currentStrokes.add(stroke)
+            undoStack.addLast(stroke)
+            canUndo = true
 
-                currentStrokes.add(stroke)
-                undoStack.addLast(stroke)
-                canUndo = true
-
-                val strokeJson = JSONObject.quote(AnnotationJson.encodeStroke(stroke))
-                val pushJs = "(function(){" +
-                    "if(!window.__einkbroAnnotate) return null;" +
-                    "var a=window.__einkbroAnnotate.addStroke($strokeJson);" +
-                    "window.__einkbroAnnotate.setVisible($isInkVisible);" +
-                    "return a;" +
-                    "})()"
-                val onPushComplete: (String?) -> Unit = { rawAnchor ->
-                    val anchor = parseReturnedAnchor(rawAnchor)
-                    val persistedStroke = if (anchor != null) stroke.copy(anchor = anchor) else stroke
-                    if (anchor != null) {
-                        val idx = currentStrokes.indexOfFirst { it.id == stroke.id }
-                        if (idx >= 0) {
-                            currentStrokes[idx] = persistedStroke
-                        }
-                        val undoIdx = undoStack.indexOfFirst { it.id == stroke.id }
-                        if (undoIdx >= 0) {
-                            undoStack[undoIdx] = persistedStroke
-                        }
+            val strokeJson = JSONObject.quote(AnnotationJson.encodeStroke(stroke))
+            val pushJs = "(function(){" +
+                "if(!window.__einkbroAnnotate) return null;" +
+                "var a=window.__einkbroAnnotate.addStroke($strokeJson);" +
+                "window.__einkbroAnnotate.setVisible($isInkVisible);" +
+                "return a;" +
+                "})()"
+            val onPushComplete: (String?) -> Unit = { rawAnchor ->
+                val anchor = parseReturnedAnchor(rawAnchor)
+                val persistedStroke = if (anchor != null) stroke.copy(anchor = anchor) else stroke
+                if (anchor != null) {
+                    val idx = currentStrokes.indexOfFirst { it.id == stroke.id }
+                    if (idx >= 0) {
+                        currentStrokes[idx] = persistedStroke
                     }
-                    activity.lifecycleScope.launch(Dispatchers.IO) {
-                        repository.addStroke(targetUrl, persistedStroke)
+                    val undoIdx = undoStack.indexOfFirst { it.id == stroke.id }
+                    if (undoIdx >= 0) {
+                        undoStack[undoIdx] = persistedStroke
                     }
                 }
-                if (hasOverlay) {
+                activity.lifecycleScope.launch(Dispatchers.IO) {
+                    repository.addStroke(targetUrl, persistedStroke)
+                }
+            }
+            if (hasOverlay) {
+                webView.evaluateJavascript(pushJs, onPushComplete)
+            } else {
+                webView.evaluateJsFile(OVERLAY_ASSET_FILE, withPrefix = false) {
                     webView.evaluateJavascript(pushJs, onPushComplete)
-                } else {
-                    webView.evaluateJsFile(OVERLAY_ASSET_FILE, withPrefix = false) {
-                        webView.evaluateJavascript(pushJs, onPushComplete)
-                    }
                 }
             }
         }
@@ -998,31 +852,27 @@ class AnnotationController(
                 val (vx, vy) = screenToViewport(pt.x, pt.y, metrics)
                 StrokePoint(vx, vy, pt.p)
             }
-            val segments = if (!isEraser) {
-                processPenStroke(mapped, handwritingSettings, minDistanceCss = 1.0f)
-            } else {
-                listOf(simplifyPoints(mapped, minDistanceCss = 1.0f)).filter { it.isNotEmpty() }
-            }
-
-            if (segments.isEmpty()) {
-                overlayView.scheduleImmediateBufferFlush(0L)
+            val simplified = simplifyPoints(mapped, minDistanceCss = 1.0f)
+            if (simplified.isEmpty()) {
+                overlayView.finishAndRefreshBuffer(immediate = isEraser)
                 return@queryViewportMetrics
             }
 
-            val replayBody = segments.joinToString("") { seg ->
-                val pointsJson = encodePassthroughPoints(seg)
-                "window.__einkbroPassthrough.replayStroke($pointsJson,$isEraser);"
-            }
-            val replayCall = "if(window.__einkbroPassthrough){$replayBody;true}else{false}"
-            val fallbackCall = "if(window.__einkbroPassthrough){$replayBody}"
+            val pointsJson = encodePassthroughPoints(simplified)
+            val replayCall = "if(window.__einkbroPassthrough){" +
+                "window.__einkbroPassthrough.replayStroke($pointsJson,$isEraser);" +
+                "true}else{false}"
+            val fallbackCall = "if(window.__einkbroPassthrough){" +
+                "window.__einkbroPassthrough.replayStroke($pointsJson,$isEraser);" +
+                "}"
 
             webView.evaluateJavascript(replayCall) { result ->
                 if (result == "true") {
-                    schedulePassthroughBufferReset()
+                    schedulePassthroughBufferReset(immediate = isEraser)
                 } else {
                     webView.evaluateJsFile(PASSTHROUGH_ASSET_FILE, withPrefix = false) {
                         webView.evaluateJavascript(fallbackCall) {
-                            schedulePassthroughBufferReset()
+                            schedulePassthroughBufferReset(immediate = isEraser)
                         }
                     }
                 }
@@ -1030,8 +880,11 @@ class AnnotationController(
         }
     }
 
-    private fun schedulePassthroughBufferReset() {
-        overlayView.scheduleImmediateBufferFlush(PASSTHROUGH_BUFFER_RESET_DELAY_MS)
+    private fun schedulePassthroughBufferReset(immediate: Boolean) {
+        overlayView.postDelayed(
+            { overlayView.finishAndRefreshBuffer(immediate = immediate) },
+            PASSTHROUGH_BUFFER_RESET_DELAY_MS,
+        )
     }
 
     private fun encodePassthroughPoints(points: List<StrokePoint>): String = buildString {
@@ -1134,14 +987,6 @@ class AnnotationController(
         private const val ANNOTATION_PREFS_NAME = "einkbro_annotation_prefs"
         private const val KEY_PEN_WIDTH_CSS = "pen_width_css"
         private const val KEY_HIGHLIGHTER_WIDTH_CSS = "highlighter_width_css"
-        private const val KEY_PRESSURE_SENSITIVE = "pressure_sensitive"
-        private const val KEY_PRESSURE_SENSITIVITY = "pressure_sensitivity"
-        private const val KEY_MIN_CONTACT_PRESSURE = "min_contact_pressure"
-        private const val KEY_TAIL_TRIM_RATIO = "tail_trim_ratio"
-        private const val KEY_LEAD_IN_TRIM_RATIO = "lead_in_trim_ratio"
-        private const val KEY_SMOOTHING = "handwriting_smoothing"
-        private const val KEY_VELOCITY_THINNING = "handwriting_velocity_thinning"
-        private const val KEY_END_TAPER = "handwriting_end_taper"
         private val PEN_WIDTH_PRESETS_CSS = floatArrayOf(0.8f, 1.3f, 2.2f)
         private const val DEFAULT_PEN_WIDTH_CSS = 1.3f
         private const val DEFAULT_HIGHLIGHTER_WIDTH_CSS = 12f

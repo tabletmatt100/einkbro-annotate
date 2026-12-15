@@ -22,14 +22,10 @@ class AnnotationToolbarHost @JvmOverloads constructor(
 
     var activeLocalRects: List<Rect> = emptyList()
     var isDraggingToolbar: Boolean = false
-    var isFullScreenModalOpen: Boolean = false
 
     private var trackingTouchSequence: Boolean = false
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (isFullScreenModalOpen) {
-            return super.dispatchTouchEvent(ev)
-        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val hit = isDraggingToolbar || isInsideActiveRects(ev.x, ev.y)
@@ -50,7 +46,6 @@ class AnnotationToolbarHost @JvmOverloads constructor(
     }
 
     override fun dispatchHoverEvent(event: MotionEvent): Boolean {
-        if (isFullScreenModalOpen) return super.dispatchHoverEvent(event)
         if (!isDraggingToolbar && !isInsideActiveRects(event.x, event.y)) {
             return false
         }
@@ -58,7 +53,6 @@ class AnnotationToolbarHost @JvmOverloads constructor(
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (isFullScreenModalOpen) return super.dispatchGenericMotionEvent(event)
         if (!isDraggingToolbar && !isInsideActiveRects(event.x, event.y)) {
             return false
         }

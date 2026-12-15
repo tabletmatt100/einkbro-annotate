@@ -13,15 +13,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Icon
 import androidx.compose.material.Slider
 import androidx.compose.material.SliderDefaults
@@ -33,7 +30,6 @@ import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DragIndicator
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
@@ -77,12 +73,6 @@ const val PEN_WIDTH_MIN_CSS = 0.4f
 const val PEN_WIDTH_MAX_CSS = 6.0f
 const val HIGHLIGHTER_WIDTH_MIN_CSS = 4.0f
 const val HIGHLIGHTER_WIDTH_MAX_CSS = 28.0f
-const val PRESSURE_SENSITIVITY_MIN = 0.0f
-const val PRESSURE_SENSITIVITY_MAX = 1.5f
-const val MIN_CONTACT_PRESSURE_MIN = 0.0f
-const val MIN_CONTACT_PRESSURE_MAX = 0.50f
-const val TAIL_TRIM_RATIO_MIN = 0.0f
-const val TAIL_TRIM_RATIO_MAX = 0.70f
 
 @Composable
 fun AnnotationToolbar(
@@ -91,10 +81,6 @@ fun AnnotationToolbar(
     highlighterWidthCss: Float = 12f,
     isWidthSliderOpen: Boolean = false,
     widthSliderTool: AnnotationTool = AnnotationTool.PEN,
-    isPressureSettingsOpen: Boolean = false,
-    handwritingSettings: HandwritingSettings = HandwritingSettings(),
-    isCompareOpen: Boolean = false,
-    compareOldSettings: HandwritingSettings = HandwritingSettings(),
     canUndo: Boolean = false,
     isInkVisible: Boolean = true,
     onSelectTool: (AnnotationTool) -> Unit,
@@ -103,12 +89,6 @@ fun AnnotationToolbar(
     onCloseWidthSlider: () -> Unit = {},
     onPenWidthChange: (Float) -> Unit = {},
     onHighlighterWidthChange: (Float) -> Unit = {},
-    onTogglePressureSettings: () -> Unit = {},
-    onClosePressureSettings: () -> Unit = {},
-    onHandwritingSettingsChange: (HandwritingSettings) -> Unit = {},
-    onOpenCompare: () -> Unit = {},
-    onRevertCompare: () -> Unit = {},
-    onCloseCompare: () -> Unit = {},
     onUndo: () -> Unit,
     onToggleInkVisibility: () -> Unit,
     onClearPage: () -> Unit,
@@ -139,8 +119,6 @@ fun AnnotationToolbar(
 
     val currentIsSliderOpen by rememberUpdatedState(isWidthSliderOpen)
     val currentOnCloseSlider by rememberUpdatedState(onCloseWidthSlider)
-    val currentIsPressureSettingsOpen by rememberUpdatedState(isPressureSettingsOpen)
-    val currentOnClosePressureSettings by rememberUpdatedState(onClosePressureSettings)
     val currentOnDragStateChanged by rememberUpdatedState(onDragStateChanged)
     val currentOnHideToolbar by rememberUpdatedState(onHideToolbar)
 
@@ -148,22 +126,21 @@ fun AnnotationToolbar(
     var toolbarLocalRect by remember { mutableStateOf<Rect?>(null) }
     var sliderWindowRect by remember { mutableStateOf<Rect?>(null) }
     var sliderLocalRect by remember { mutableStateOf<Rect?>(null) }
-    val isPopoverOpen = isWidthSliderOpen || isPressureSettingsOpen
 
     fun publishBounds() {
         val windowList = buildList {
             toolbarWindowRect?.let { add(it) }
-            if (isPopoverOpen) sliderWindowRect?.let { add(it) }
+            if (isWidthSliderOpen) sliderWindowRect?.let { add(it) }
         }
         val localList = buildList {
             toolbarLocalRect?.let { add(it) }
-            if (isPopoverOpen) sliderLocalRect?.let { add(it) }
+            if (isWidthSliderOpen) sliderLocalRect?.let { add(it) }
         }
         onInteractiveBoundsChanged(windowList, localList)
     }
 
-    LaunchedEffect(isPopoverOpen) {
-        if (!isPopoverOpen) {
+    LaunchedEffect(isWidthSliderOpen) {
+        if (!isWidthSliderOpen) {
             sliderWindowRect = null
             sliderLocalRect = null
             publishBounds()
@@ -281,7 +258,6 @@ fun AnnotationToolbar(
                         detectDragGestures(
                             onDragStart = {
                                 if (currentIsSliderOpen) currentOnCloseSlider()
-                                if (currentIsPressureSettingsOpen) currentOnClosePressureSettings()
                                 isDragging = true
                                 isOverTrash = false
                                 currentOnDragStateChanged(true)
@@ -358,13 +334,6 @@ fun AnnotationToolbar(
                 )
 
                 ToolbarIconButton(
-                    icon = Icons.Outlined.Settings,
-                    contentDescription = "Pressure settings",
-                    selected = isPressureSettingsOpen,
-                    onClick = onTogglePressureSettings,
-                )
-
-                ToolbarIconButton(
                     icon = Icons.Outlined.Tune,
                     contentDescription = "Configure passthrough sites",
                     onClick = onManagePassthroughSites,
@@ -432,13 +401,6 @@ fun AnnotationToolbar(
                 )
 
                 ToolbarIconButton(
-                    icon = Icons.Outlined.Settings,
-                    contentDescription = "Pressure settings",
-                    selected = isPressureSettingsOpen,
-                    onClick = onTogglePressureSettings,
-                )
-
-                ToolbarIconButton(
                     icon = Icons.Outlined.TouchApp,
                     contentDescription = "Enable site passthrough",
                     selected = false,
@@ -453,8 +415,13 @@ fun AnnotationToolbar(
             }
         }
 
-        // Popover card (stroke width slider or pressure settings) below or above the toolbar pill
-        if (isPopoverOpen && !isDragging) {
+        // Stroke width slider popover (appears below or above the toolbar pill)
+        if (isWidthSliderOpen && !isDragging) {
+            val isHighlighter = widthSliderTool == AnnotationTool.HIGHLIGHTER
+            val currentWidth = if (isHighlighter) highlighterWidthCss else penWidthCss
+            val minWidth = if (isHighlighter) HIGHLIGHTER_WIDTH_MIN_CSS else PEN_WIDTH_MIN_CSS
+            val maxWidth = if (isHighlighter) HIGHLIGHTER_WIDTH_MAX_CSS else PEN_WIDTH_MAX_CSS
+
             val toolbarTopY = topMarginPx + offsetY
             val toolbarBottomY = toolbarTopY + toolbarSize.height
             val showAbove = containerSize.height > 0 &&
@@ -477,68 +444,40 @@ fun AnnotationToolbar(
                 offsetX
             }
 
-            val popoverModifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset { IntOffset(sliderOffsetX.roundToInt(), sliderY.roundToInt()) }
-                .onSizeChanged { sliderSize = it }
-                .onGloballyPositioned { coords ->
-                    val wb = coords.boundsInWindow()
-                    val lb = coords.boundsInRoot()
-                    sliderWindowRect = Rect(
-                        wb.left.toInt(),
-                        wb.top.toInt(),
-                        wb.right.toInt(),
-                        wb.bottom.toInt(),
-                    )
-                    sliderLocalRect = Rect(
-                        lb.left.toInt(),
-                        lb.top.toInt(),
-                        lb.right.toInt(),
-                        lb.bottom.toInt(),
-                    )
-                    publishBounds()
-                }
-
-            if (isPressureSettingsOpen) {
-                PressureSettingsCard(
-                    settings = handwritingSettings,
-                    onSettingsChange = onHandwritingSettingsChange,
-                    onOpenCompare = onOpenCompare,
-                    onClose = onClosePressureSettings,
-                    modifier = popoverModifier,
-                )
-            } else if (isWidthSliderOpen) {
-                val isHighlighter = widthSliderTool == AnnotationTool.HIGHLIGHTER
-                val currentWidth = if (isHighlighter) highlighterWidthCss else penWidthCss
-                val minWidth = if (isHighlighter) HIGHLIGHTER_WIDTH_MIN_CSS else PEN_WIDTH_MIN_CSS
-                val maxWidth = if (isHighlighter) HIGHLIGHTER_WIDTH_MAX_CSS else PEN_WIDTH_MAX_CSS
-
-                StrokeWidthSliderCard(
-                    widthCss = currentWidth,
-                    minWidthCss = minWidth,
-                    maxWidthCss = maxWidth,
-                    isHighlighter = isHighlighter,
-                    onWidthChange = { newWidth ->
-                        if (isHighlighter) {
-                            onHighlighterWidthChange(newWidth)
-                        } else {
-                            onPenWidthChange(newWidth)
-                        }
+            StrokeWidthSliderCard(
+                widthCss = currentWidth,
+                minWidthCss = minWidth,
+                maxWidthCss = maxWidth,
+                isHighlighter = isHighlighter,
+                onWidthChange = { newWidth ->
+                    if (isHighlighter) {
+                        onHighlighterWidthChange(newWidth)
+                    } else {
+                        onPenWidthChange(newWidth)
+                    }
+                },
+                onClose = onCloseWidthSlider,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset { IntOffset(sliderOffsetX.roundToInt(), sliderY.roundToInt()) }
+                    .onSizeChanged { sliderSize = it }
+                    .onGloballyPositioned { coords ->
+                        val wb = coords.boundsInWindow()
+                        val lb = coords.boundsInRoot()
+                        sliderWindowRect = Rect(
+                            wb.left.toInt(),
+                            wb.top.toInt(),
+                            wb.right.toInt(),
+                            wb.bottom.toInt(),
+                        )
+                        sliderLocalRect = Rect(
+                            lb.left.toInt(),
+                            lb.top.toInt(),
+                            lb.right.toInt(),
+                            lb.bottom.toInt(),
+                        )
+                        publishBounds()
                     },
-                    onClose = onCloseWidthSlider,
-                    modifier = popoverModifier,
-                )
-            }
-        }
-
-        if (isCompareOpen) {
-            HandwritingCompareOverlay(
-                oldSettings = compareOldSettings,
-                currentSettings = handwritingSettings,
-                penWidthCss = penWidthCss,
-                onSettingsChange = onHandwritingSettingsChange,
-                onRevert = onRevertCompare,
-                onClose = onCloseCompare,
             )
         }
     }
@@ -629,78 +568,6 @@ private fun StrokeWidthSliderCard(
                 contentDescription = "Close stroke width slider",
                 tint = ToolbarMutedInk,
                 modifier = Modifier.size(16.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun PressureSettingsCard(
-    settings: HandwritingSettings,
-    onSettingsChange: (HandwritingSettings) -> Unit,
-    onOpenCompare: () -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val cardShape = RoundedCornerShape(18.dp)
-    val pillShape = RoundedCornerShape(14.dp)
-
-    Column(
-        modifier = modifier
-            .width(284.dp)
-            .heightIn(max = 420.dp)
-            .clip(cardShape)
-            .background(ToolbarSurface)
-            .border(1.dp, ToolbarBorder, cardShape)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = "Writing",
-                fontSize = 13.sp,
-                color = ToolbarInk,
-                modifier = Modifier.weight(1f),
-            )
-            Box(
-                modifier = Modifier
-                    .clip(pillShape)
-                    .background(ToolbarInk)
-                    .clickable(onClick = onOpenCompare)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "Compare",
-                    fontSize = 11.sp,
-                    color = Color.White,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onClose),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Close writing settings",
-                    tint = ToolbarMutedInk,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()),
-        ) {
-            HandwritingSettingsSliders(
-                settings = settings,
-                onSettingsChange = onSettingsChange,
             )
         }
     }
